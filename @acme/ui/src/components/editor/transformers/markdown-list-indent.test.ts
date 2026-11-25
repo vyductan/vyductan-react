@@ -160,6 +160,25 @@ describe("indented to-dos", () => {
 });
 
 /**
+ * A to-do under a bullet came out at the margin: only a to-do above was
+ * looked at, and a list stopped the look.
+ */
+describe("a to-do under a list item", () => {
+  test("nests under the item whose text it reaches", () => {
+    expect(
+      todoIndents("- a\n  - [ ] b\n  - c\n    - [x] d\n- [ ] e"),
+    ).toStrictEqual(["b@1", "d@2", "e@0"]);
+  });
+
+  test("keeps its nesting through markdown", () => {
+    const markdown = lexicalContentToMarkdown(
+      markdownToLexicalContent("1. a\n   - [ ] b"),
+    );
+    expect(todoIndents(markdown)).toStrictEqual(["b@1"]);
+  });
+});
+
+/**
  * A list under a to-do, as Notion makes it ("- " typed on an indented line
  * below one): its items nested a level, and so through markdown.
  */

@@ -195,7 +195,11 @@ function $listContentColumns(node: LexicalNode): number[] | null {
   while ($isParagraphNode(above) && above.getTextContentSize() === 0) {
     above = above.getPreviousSibling();
   }
-  if (!$isListNode(above)) return null;
+  return $isListNode(above) ? $itemContentColumns(above) : null;
+}
+
+/** The text columns of `above`'s last item, then of its nested list's, … */
+function $itemContentColumns(above: ListNode): number[] {
   const columns = contentColumns();
   const result: number[] = [];
   let list: ListNode | null = above;
@@ -256,6 +260,10 @@ export function $importedTodoIndent(
     ) {
       above = above.getPreviousSibling();
       continue;
+    }
+    // Under a list item whose text it reaches, as a nested item would be.
+    if ($isListNode(above)) {
+      return $itemContentColumns(above).filter((text) => column >= text).length;
     }
     if (!$isElementNode(above) || above.getType() !== "check-block") break;
     const at = columns.get(above.getKey()) ?? {
