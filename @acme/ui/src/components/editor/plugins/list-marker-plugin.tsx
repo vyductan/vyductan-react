@@ -17,6 +17,7 @@ import {
   COMMAND_PRIORITY_LOW,
   INDENT_CONTENT_COMMAND,
   KEY_BACKSPACE_COMMAND,
+  KEY_TAB_COMMAND,
   OUTDENT_CONTENT_COMMAND,
   SELECTION_INSERT_CLIPBOARD_NODES_COMMAND,
 } from "lexical";
@@ -147,6 +148,27 @@ export function ListMarkerPlugin(): null {
         previous?.removeEventListener("keydown", onTabInCellList, true);
         root?.addEventListener("keydown", onTabInCellList, true);
       }),
+      // As in Notion: Tab and Shift+Tab move a list item wherever the caret
+      // is in it. Lexical's Tab indents only from a line's start; mid-line
+      // both keys typed a tab into the words.
+      editor.registerCommand(
+        KEY_TAB_COMMAND,
+        (event) => {
+          const selection = $getSelection();
+          if (!$isRangeSelection(selection)) return false;
+          const node = selection.anchor.getNode();
+          const item = $isListItemNode(node)
+            ? node
+            : $findMatchingParent(node, $isListItemNode);
+          if (!$isListItemNode(item)) return false;
+          event.preventDefault();
+          return editor.dispatchCommand(
+            event.shiftKey ? OUTDENT_CONTENT_COMMAND : INDENT_CONTENT_COMMAND,
+            undefined,
+          );
+        },
+        COMMAND_PRIORITY_LOW,
+      ),
       editor.registerCommand(
         KEY_BACKSPACE_COMMAND,
         (event) => {
