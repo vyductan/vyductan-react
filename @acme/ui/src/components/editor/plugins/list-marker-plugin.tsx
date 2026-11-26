@@ -113,12 +113,43 @@ function tabInCellList(editor: LexicalEditor, event: KeyboardEvent) {
   );
 }
 
+/**
+ * The checklist item whose drawn checkbox (its ::before) is under the
+ * pointer, as Lexical's checklist judges a click; null when none is.
+ */
+function checkboxUnder(event: MouseEvent): HTMLElement | null {
+  const item = event.target;
+  if (!(item instanceof HTMLLIElement)) return null;
+  const list = item.parentElement as
+    (HTMLElement & { __lexicalListType?: string }) | null;
+  if (list?.__lexicalListType !== "check") return null;
+  const left = item.getBoundingClientRect().left;
+  const width = Number.parseFloat(getComputedStyle(item, "::before").width);
+  return event.clientX > left && event.clientX < left + width ? item : null;
+}
+
 export function ListMarkerPlugin(): null {
   const [editor] = useLexicalComposerContext();
 
   useEffect(() => {
     const onTabInCellList = (event: KeyboardEvent) =>
       tabInCellList(editor, event);
+    // As in Notion, a checkbox ticks when it is pressed and let go on. A
+    // drag picking an item's words, ended back over its box, clicks the
+    // item there too (what holds both ends) — and Lexical, judging only
+    // where the click lands, ticked it.
+    let pressedBox: HTMLElement | null = null;
+    const onPress = (event: MouseEvent) => {
+      pressedBox = checkboxUnder(event);
+    };
+    const onClick = (event: MouseEvent) => {
+      const box = checkboxUnder(event);
+      if (box && box !== pressedBox) {
+        event.stopPropagation();
+        event.preventDefault();
+      }
+      pressedBox = null;
+    };
     return mergeRegister(
       // An item holding words and a nested list side by side (a copy from
       // the middle of a list) is split as Lexical keeps items.
@@ -147,6 +178,15 @@ export function ListMarkerPlugin(): null {
       editor.registerRootListener((root, previous) => {
         previous?.removeEventListener("keydown", onTabInCellList, true);
         root?.addEventListener("keydown", onTabInCellList, true);
+      }),
+      // Ahead of Lexical's own click on the root, in the capture phase. The
+      // press as a pointerdown: on the box, Lexical's checklist cancels that,
+      // and no mousedown follows.
+      editor.registerRootListener((root, previous) => {
+        previous?.removeEventListener("pointerdown", onPress, true);
+        previous?.removeEventListener("click", onClick, true);
+        root?.addEventListener("pointerdown", onPress, true);
+        root?.addEventListener("click", onClick, true);
       }),
       // As in Notion: Tab and Shift+Tab move a list item wherever the caret
       // is in it. Lexical's Tab indents only from a line's start; mid-line
