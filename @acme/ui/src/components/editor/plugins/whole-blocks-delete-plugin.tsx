@@ -2,15 +2,23 @@
 
 import type { LexicalNode } from "lexical";
 import { useEffect } from "react";
+import {
+  $getClipboardDataFromSelection,
+  setLexicalClipboardDataTransfer,
+} from "@lexical/clipboard";
 import { $isListItemNode, $isListNode } from "@lexical/list";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { mergeRegister } from "@lexical/utils";
 import {
   $createParagraphNode,
+  $createRangeSelection,
   $getRoot,
   $isElementNode,
   $isRootOrShadowRoot,
   COMMAND_PRIORITY_LOW,
+  COMMAND_PRIORITY_NORMAL,
+  COPY_COMMAND,
+  CUT_COMMAND,
   KEY_BACKSPACE_COMMAND,
   KEY_DELETE_COMMAND,
 } from "lexical";
@@ -52,6 +60,18 @@ function $removeLine(node: LexicalNode) {
     if (ancestor.getChildrenSize() > 0) break;
     ancestor.remove();
   }
+}
+
+/** A selection over the whole of the lines from `first` to `last`. */
+function $wholeLines(first: LexicalNode, last: LexicalNode) {
+  const selection = $createRangeSelection();
+  selection.anchor.set(first.getKey(), 0, "element");
+  selection.focus.set(
+    last.getKey(),
+    $isElementNode(last) ? last.getChildrenSize() : 0,
+    "element",
+  );
+  return selection;
 }
 
 /**
@@ -101,7 +121,39 @@ export function WholeBlocksDeletePlugin(): null {
       }
       return true;
     };
+    // Copy and Cut take the highlighted lines whole too, as in Notion. They
+    // took the words between the ends: the first line's words before the
+    // selection stayed behind, its checkbox with them.
+    const onClipboard = (
+      event: ClipboardEvent | KeyboardEvent | null,
+      cut: boolean,
+    ) => {
+      if (!(event instanceof ClipboardEvent) || !event.clipboardData) {
+        return false;
+      }
+      const selected = $selectedBlocks();
+      if (selected.length === 0) return false;
+      event.preventDefault();
+      setLexicalClipboardDataTransfer(
+        event.clipboardData,
+        $getClipboardDataFromSelection(
+          $wholeLines(selected[0]!, selected.at(-1)!),
+        ),
+      );
+      return cut ? onDelete(null) : true;
+    };
     return mergeRegister(
+      // Ahead of the copy and cut of words (BlockCopyPastePlugin).
+      editor.registerCommand(
+        COPY_COMMAND,
+        (event) => onClipboard(event, false),
+        COMMAND_PRIORITY_NORMAL,
+      ),
+      editor.registerCommand(
+        CUT_COMMAND,
+        (event) => onClipboard(event, true),
+        COMMAND_PRIORITY_NORMAL,
+      ),
       editor.registerCommand(
         KEY_BACKSPACE_COMMAND,
         onDelete,
