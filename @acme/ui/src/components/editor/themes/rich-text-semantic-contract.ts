@@ -94,11 +94,13 @@ export const richTextSemanticContract = {
     "[&[rel~=mention]]:bg-muted [&[rel~=mention]]:px-1 [&[rel~=mention]]:py-0.5",
   ),
   list: {
-    // A top-level checklist drops the `ml-6` every list gets: that margin is
-    // the label column, and the box draws inside the item's own padding —
-    // so with it the box sat where list TEXT starts and the text a column
-    // further in. Nested checklists keep it; it is their indent.
-    checklist: "relative list-none! p-0 [:not(li)>&]:ml-0!",
+    // A checklist drops the `ml-6` every list gets: that margin is the label
+    // column, and the box draws inside the item's own padding — so with it
+    // the box sat where list TEXT starts and the text a column further in.
+    // Nested, the holder above it already keeps an item's 30px for the box:
+    // that is its indent, and its box stands under the parent's words, as
+    // in Notion. With the 24 on top it stood 54px in a level.
+    checklist: "relative list-none! p-0 ml-0!",
     listitem: "mx-0",
     // Notion's to-do box: 16px, inset 3px from the text column, centred on
     // the first line (`1lh` is the item's own line height, so it holds at any
