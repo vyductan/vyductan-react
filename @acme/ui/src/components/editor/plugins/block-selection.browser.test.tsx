@@ -174,7 +174,13 @@ const topLevelTexts = (editor: LexicalEditor) =>
       .map((node) => node.getTextContent()),
   );
 
-test("a selection running into a second block highlights every block it spans", async () => {
+/*
+ * Every line a selection spans is marked, for "Turn into" and the handle's
+ * drag — but drawn as the text selection it is, as in Notion. Each line was
+ * tinted whole, and a selection from the middle of a line looked like the
+ * whole line was taken.
+ */
+test("a selection running into a second block marks every block it spans, drawn as text", async () => {
   const editor = await renderEditor(build);
   await selectBlocks(editor, 1, 3);
 
@@ -182,9 +188,7 @@ test("a selection running into a second block highlights every block it spans", 
     expect(selectedTexts()).toEqual(["Middle", "TODO", "to do"]),
   );
   const heading = lineOf("TODO").closest("h2")!;
-  expect(getComputedStyle(heading).backgroundColor).not.toBe(
-    "rgba(0, 0, 0, 0)",
-  );
+  expect(getComputedStyle(heading).backgroundColor).toBe("rgba(0, 0, 0, 0)");
 });
 
 test("a selection inside one block stays a text selection", async () => {

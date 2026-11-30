@@ -11,6 +11,7 @@ import {
   $isElementNode,
   $isRangeSelection,
   $isRootOrShadowRoot,
+  $isTextNode,
 } from "lexical";
 
 import { $isNestedListHolder } from "./list-marker";
@@ -124,6 +125,54 @@ export function $selectedBlocks(): LexicalNode[] {
   if (first.is(last)) return [];
 
   return lines.slice(firstIndex, lastIndex + 1);
+}
+
+/** Whether a point sits after all of its line's text. */
+function $isAtLineEnd(point: PointType, line: LexicalNode): boolean {
+  const node = point.getNode();
+  if (!$isElementNode(line)) return node.is(line);
+  const last = line.getLastDescendant();
+  if (last === null) return node.is(line);
+  if ($isTextNode(last)) {
+    return node.is(last) && point.offset === last.getTextContentSize();
+  }
+  // A non-text last descendant (an image, a line break): the point sits on
+  // its parent, after it.
+  const parent = last.getParent();
+  return (
+    parent !== null &&
+    node.is(parent) &&
+    point.type === "element" &&
+    point.offset === parent.getChildrenSize()
+  );
+}
+
+/**
+ * The selected lines, only when the selection covers every one of them
+ * whole: from the first one's start to the last one's end (or the next
+ * one's start). Taking them as lines then takes no more than the words
+ * selected — and spares the last one being joined into the first, as
+ * Lexical's delete does.
+ *
+ * Partly selected at either end, they are text, as in Notion: words dragged
+ * over from the middle of a line into the lines below go, and the words
+ * before them stay.
+ */
+export function $wholeSelectedLines(): LexicalNode[] {
+  const lines = $selectedBlocks();
+  const selection = $getSelection();
+  if (lines.length === 0 || !$isRangeSelection(selection)) return [];
+  const [start, end] = selection.isBackward()
+    ? [selection.focus, selection.anchor]
+    : [selection.anchor, selection.focus];
+  const first = lines[0]!;
+  const last = lines.at(-1)!;
+  if (!$isAtLineStart(start, first)) return [];
+  // Ended at the start of the line after: $selectedBlocks left that one out.
+  const endLine = $lineOf(end.getNode());
+  const endsAfter = endLine !== null && !lines.some((line) => line.is(endLine));
+  if (!endsAfter && !$isAtLineEnd(end, last)) return [];
+  return lines;
 }
 
 /**

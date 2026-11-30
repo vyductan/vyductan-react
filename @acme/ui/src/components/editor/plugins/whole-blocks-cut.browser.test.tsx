@@ -38,10 +38,11 @@ const lines = (live: LexicalEditor) =>
   );
 
 /**
- * The page as in the report: a to-do with two under it, dragged over from
- * the end of the last one back into "Nlabs" — all three lines highlighted.
+ * The page as in the report: a to-do with two under it, "Before" above and
+ * "After" below. `from` is where the selection starts in "Nlabs"; it runs
+ * to the end of "Demo".
  */
-async function setup() {
+async function setup(from: number) {
   let editor: LexicalEditor | null = null;
   render(
     <Editor autoFocus={false}>
@@ -64,16 +65,14 @@ async function setup() {
       const texts = $getRoot().getAllTextNodes();
       const demo = texts.find((node) => node.getTextContent() === "Demo")!;
       const nlabs = texts.find((node) => node.getTextContent() === "Nlabs")!;
+      // Dragged back up, as in the report.
       const selection = (demo as TextNode).select(4, 4);
-      selection.focus.set(nlabs.getKey(), 3, "text");
+      selection.focus.set(nlabs.getKey(), from, "text");
     },
     { discrete: true },
   );
   const root = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
   root.focus();
-  await waitFor(() =>
-    expect(root.querySelectorAll("[data-block-selected]")).toHaveLength(3),
-  );
   return { live, root };
 }
 
@@ -90,11 +89,41 @@ function clipboard(root: HTMLElement, type: "cut" | "copy") {
 }
 
 /**
- * As Notion has it, what is highlighted is what goes: Cut on the three lines
- * took the words from "bs" on, and "Nla" stayed behind with its checkbox.
+ * As in Notion: dragged over from "bs" of "Nlabs" into the lines below, the
+ * words selected are cut and "Nla" stays, its checkbox with it. The lines
+ * were cut whole, past what was selected.
  */
-test("Cut on highlighted lines takes them whole", async () => {
-  const { live, root } = await setup();
+test("Cut from the middle of a line takes the words selected", async () => {
+  const { live, root } = await setup(3);
+
+  const data = clipboard(root, "cut");
+
+  await waitFor(() =>
+    expect(lines(live)).toStrictEqual(["Before", "Nla", "After"]),
+  );
+  const text = data.getData("text/plain");
+  expect(text.startsWith("bs")).toBe(true);
+  for (const words of ["Goal", "Demo"]) expect(text).toContain(words);
+});
+
+test("Copy from the middle of a line carries the words selected", async () => {
+  const { live, root } = await setup(3);
+
+  const text = clipboard(root, "copy").getData("text/plain");
+
+  expect(text.startsWith("bs")).toBe(true);
+  expect(lines(live)).toStrictEqual([
+    "Before",
+    "Nlabs",
+    "Goal",
+    "Demo",
+    "After",
+  ]);
+});
+
+/** Selected whole, start to end, the lines are cut as lines. */
+test("Cut on lines selected whole takes them as lines", async () => {
+  const { live, root } = await setup(0);
 
   const data = clipboard(root, "cut");
 
@@ -103,20 +132,4 @@ test("Cut on highlighted lines takes them whole", async () => {
   for (const words of ["Nlabs", "Goal", "Demo"]) expect(text).toContain(words);
   expect(text).not.toContain("Before");
   expect(text).not.toContain("After");
-});
-
-test("Copy of highlighted lines carries them whole, and leaves them", async () => {
-  const { live, root } = await setup();
-
-  const data = clipboard(root, "copy");
-
-  const text = data.getData("text/plain");
-  for (const words of ["Nlabs", "Goal", "Demo"]) expect(text).toContain(words);
-  expect(lines(live)).toStrictEqual([
-    "Before",
-    "Nlabs",
-    "Goal",
-    "Demo",
-    "After",
-  ]);
 });

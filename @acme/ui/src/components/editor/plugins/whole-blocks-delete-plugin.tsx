@@ -23,7 +23,7 @@ import {
   KEY_DELETE_COMMAND,
 } from "lexical";
 
-import { $lines, $selectedBlocks } from "../utils/block-selection";
+import { $lines, $wholeSelectedLines } from "../utils/block-selection";
 
 /** Put the caret at the start of `line`, or the end of it with `atEnd`. */
 function $caretTo(line: LexicalNode, atEnd: boolean) {
@@ -75,11 +75,12 @@ function $wholeLines(first: LexicalNode, last: LexicalNode) {
 }
 
 /**
- * Backspace or Delete on a block selection takes the selected blocks away
- * whole, as Notion does — what is highlighted is what goes. The browser's
- * delete took the text between the ends and joined what was left of the
- * last block into the first: a heading after a quote came out a line of the
- * quote.
+ * Backspace or Delete on lines selected whole — from the first one's start
+ * to the last one's end — takes them away as lines. The browser's delete
+ * took the text between the ends and joined what was left of the last
+ * block into the first: a heading after a quote came out a line of the
+ * quote. Lines selected only in part are left to it, as in Notion: the
+ * words selected go, the rest stay.
  *
  * The caret goes to the start of the line after them, or the end of the one
  * before when they were the last; a page left empty gets an empty line.
@@ -89,7 +90,7 @@ export function WholeBlocksDeletePlugin(): null {
 
   useEffect(() => {
     const onDelete = (event: KeyboardEvent | null) => {
-      const selected = $selectedBlocks();
+      const selected = $wholeSelectedLines();
       if (selected.length === 0) return false;
       event?.preventDefault();
 
@@ -121,9 +122,9 @@ export function WholeBlocksDeletePlugin(): null {
       }
       return true;
     };
-    // Copy and Cut take the highlighted lines whole too, as in Notion. They
-    // took the words between the ends: the first line's words before the
-    // selection stayed behind, its checkbox with them.
+    // Copy and Cut take lines selected whole as lines too: their copy keeps
+    // each line's kind (a to-do, a heading), and the cut takes them as
+    // Delete does.
     const onClipboard = (
       event: ClipboardEvent | KeyboardEvent | null,
       cut: boolean,
@@ -131,7 +132,7 @@ export function WholeBlocksDeletePlugin(): null {
       if (!(event instanceof ClipboardEvent) || !event.clipboardData) {
         return false;
       }
-      const selected = $selectedBlocks();
+      const selected = $wholeSelectedLines();
       if (selected.length === 0) return false;
       event.preventDefault();
       setLexicalClipboardDataTransfer(

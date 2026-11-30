@@ -144,7 +144,12 @@ test("a selection inside one line up to the next one's start is text, and joins 
  * From the middle of one line to the middle of another: both are highlighted
  * whole, and both go whole, as in Notion — not the text between, joined.
  */
-test("a selection from inside one line to inside another takes both whole", async () => {
+/*
+ * As in Notion: from inside one line to inside another is text. The words
+ * selected go and the two ends join, in the first line's kind. Both lines
+ * were taken whole, past what was selected.
+ */
+test("a selection from inside one line to inside another deletes the words", async () => {
   const { live, root } = await setup();
   live.update(
     () => {
@@ -165,11 +170,13 @@ test("a selection from inside one line to inside another takes both whole", asyn
     { discrete: true },
   );
   press(root, "Backspace");
-  await waitFor(() => expect(blocks(live)).toStrictEqual(["h2:Planning"]));
-  expect(caret(live)).toBe("Planning@0");
+  await waitFor(() =>
+    expect(blocks(live)).toStrictEqual(["paragraph:Ghilation", "h2:Planning"]),
+  );
+  expect(caret(live)).toBe("Ghilation@3");
 });
 
-test("two items of a list go, the list keeps the rest", async () => {
+test("two items of a list selected in part join, as text", async () => {
   const { live, root } = await setup();
   live.update(
     () => {
@@ -186,6 +193,30 @@ test("two items of a list go, the list keeps the rest", async () => {
         );
       const selection = one.getFirstChildOrThrow<TextNode>().select(1, 1);
       selection.focus.set(two.getFirstChildOrThrow().getKey(), 2, "text");
+    },
+    { discrete: true },
+  );
+  press(root, "Delete");
+  await waitFor(() => expect(blocks(live)).toStrictEqual(["list:oo\n\nthree"]));
+});
+
+test("two items of a list selected whole go, the list keeps the rest", async () => {
+  const { live, root } = await setup();
+  live.update(
+    () => {
+      const one = $createListItemNode().append($createTextNode("one"));
+      const two = $createListItemNode().append($createTextNode("two"));
+      $getRoot()
+        .clear()
+        .append(
+          $createListNode("bullet").append(
+            one,
+            two,
+            $createListItemNode().append($createTextNode("three")),
+          ),
+        );
+      const selection = one.getFirstChildOrThrow<TextNode>().select(0, 0);
+      selection.focus.set(two.getFirstChildOrThrow().getKey(), 3, "text");
     },
     { discrete: true },
   );
