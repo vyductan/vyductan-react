@@ -1,6 +1,7 @@
 import type { LexicalNode } from "lexical";
 import { useEffect } from "react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { $isTableCellNode } from "@lexical/table";
 import { $dfs, mergeRegister } from "@lexical/utils";
 import {
   $getSelection,
@@ -25,7 +26,7 @@ const readClipboardTextFromBrowser: ReadClipboardText = () =>
  * What a paste brings in from elsewhere: what it means, not how it looked.
  *
  * - Pasted HTML keeps its formatting (bold, code, links, lists, headings,
- *   tables) but not its colors, backgrounds and fonts. A web page's grey on
+ *   tables) but not its colors, backgrounds (table cells' too) and fonts. A web page's grey on
  *   white came along as a white box on the dark editor, and in markdown it
  *   could not even be saved — shown, then gone on reopening. The editor's
  *   own copy keeps its text colors: those are the toolbar's, chosen here.
@@ -147,10 +148,17 @@ function vsCodeEditorData(clipboard: DataTransfer): { mode?: string } | null {
   }
 }
 
-/** Inline CSS on `node` and everything in it. */
+/**
+ * Inline CSS on `node` and everything in it — and a table cell's background,
+ * which Lexical keeps apart from its style: a light page's grey header came
+ * in as white words on light grey on the dark editor.
+ */
 function $dropStyles(node: LexicalNode) {
   for (const { node: each } of $dfs(node)) {
     if ($isTextNode(each) && each.getStyle() !== "") each.setStyle("");
     if ($isElementNode(each) && each.getStyle() !== "") each.setStyle("");
+    if ($isTableCellNode(each) && each.getBackgroundColor() !== null) {
+      each.setBackgroundColor(null);
+    }
   }
 }

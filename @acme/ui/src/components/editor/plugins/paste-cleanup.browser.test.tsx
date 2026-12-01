@@ -2,8 +2,17 @@ import type { LexicalEditor } from "lexical";
 import * as React from "react";
 import { $getClipboardDataFromSelection } from "@lexical/clipboard";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import {
+  $createTableNodeWithDimensions,
+  $isTableCellNode,
+} from "@lexical/table";
 import { cleanup, render, waitFor } from "@testing-library/react";
-import { $createParagraphNode, $createTextNode, $getRoot } from "lexical";
+import {
+  $createParagraphNode,
+  $createRangeSelection,
+  $createTextNode,
+  $getRoot,
+} from "lexical";
 import { afterEach, expect, test } from "vitest";
 import { userEvent } from "vitest/browser";
 
@@ -129,6 +138,76 @@ test("a copy from the editor itself keeps its text colors", async () => {
       [...root.querySelectorAll<HTMLElement>("span")].filter(
         (span) =>
           span.textContent === "red" && span.style.color === "rgb(224, 62, 62)",
+      ),
+    ).toHaveLength(2),
+  );
+});
+
+/**
+ * A table from a light page (Gemini's, here) brought its header's grey in
+ * as the cells' own background — kept apart from their style, so the clean
+ * above missed it. On the dark editor the header was white words on light
+ * grey, unreadable; in markdown the grey could not be saved either.
+ */
+test("a pasted table keeps its cells, not their backgrounds", async () => {
+  const { root } = await emptyEditor();
+  const header = (words: string) =>
+    `<th style="background-color: rgb(240, 240, 240);">${words}</th>`;
+
+  paste(root, {
+    "text/html": `<meta charset="utf-8"><table><thead><tr>${header("Hạng mục")}${header("Nội dung")}</tr></thead><tbody><tr><td style="background-color: rgb(250, 250, 250);">a</td><td>b</td></tr></tbody></table>`,
+    "text/plain": "Hạng mục\tNội dung\na\tb",
+  });
+
+  const cells = await waitFor(() => {
+    const found = [...root.querySelectorAll<HTMLElement>("th, td")];
+    expect(found.map((cell) => cell.textContent)).toStrictEqual([
+      "Hạng mục",
+      "Nội dung",
+      "a",
+      "b",
+    ]);
+    return found;
+  });
+  expect(cells.map((cell) => cell.style.backgroundColor)).toStrictEqual([
+    "",
+    "",
+    "",
+    "",
+  ]);
+});
+
+/** A cell colored here (the cell menu's) keeps its color on its own copy. */
+test("a copy from the editor itself keeps its cells' colors", async () => {
+  const { live, root } = await emptyEditor();
+  let clipboard: Record<string, string> = {};
+  live.update(
+    () => {
+      const table = $createTableNodeWithDimensions(1, 2, false);
+      const cell = table.getFirstDescendant()?.getParent()?.getParent();
+      if ($isTableCellNode(cell)) cell.setBackgroundColor("#fbecdd");
+      $getRoot().clear().append(table, $createParagraphNode());
+      const selection = $createRangeSelection();
+      selection.anchor.set($getRoot().getKey(), 0, "element");
+      selection.focus.set($getRoot().getKey(), 1, "element");
+      clipboard = $getClipboardDataFromSelection(selection) as Record<
+        string,
+        string
+      >;
+      $getRoot()
+        .getLastChildOrThrow<ReturnType<typeof $createParagraphNode>>()
+        .select();
+    },
+    { discrete: true },
+  );
+  expect(clipboard["application/x-lexical-editor"]).toBeDefined();
+
+  paste(root, clipboard);
+
+  await waitFor(() =>
+    expect(
+      [...root.querySelectorAll<HTMLElement>("td, th")].filter(
+        (cell) => cell.style.backgroundColor === "rgb(251, 236, 221)",
       ),
     ).toHaveLength(2),
   );
