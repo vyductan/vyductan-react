@@ -68,7 +68,10 @@ interface JsonNode {
 }
 
 const textOf = (node: JsonNode): string =>
-  node.text ?? (node.children ?? []).map((child) => textOf(child)).join("");
+  node.type === "linebreak"
+    ? "\n"
+    : (node.text ??
+      (node.children ?? []).map((child) => textOf(child)).join(""));
 
 /** The top-level blocks read back from `markdown`: "type:text@indent". */
 const blocks = (markdown: string) =>
@@ -126,12 +129,16 @@ describe("a to-do's checkbox taken off stays off across a save", () => {
     ]);
   });
 
-  test("as format on save writes it, it reads back the same", () => {
-    // Prettier lines the text up with the to-do's words and nests with two
-    // spaces.
+  /*
+   * Prettier lines the text up with the to-do's words, in spaces — and
+   * spaces under a to-do are a continuation line now, part of the to-do
+   * (as markdown reads it): the text that was a line of its own goes on
+   * the to-do above. A tab keeps it a line of its own (docs/adr in
+   * apps/vscode-md, 0001). Its nested to-do stays nested.
+   */
+  test("as format on save writes it, the text goes on the to-do", () => {
     expect(blocks("- [ ] a\n      text\n  - [ ] y\n- [ ] b\n")).toStrictEqual([
-      "check-block:a@0",
-      "paragraph:text@1",
+      "check-block:a\ntext@0",
       "check-block:y@1",
       "check-block:b@0",
     ]);

@@ -2,15 +2,18 @@ import type { ListNode } from "@lexical/list";
 import type { ElementTransformer } from "@lexical/markdown";
 import type { ElementNode, LexicalNode } from "lexical";
 import { $isListItemNode, $isListNode } from "@lexical/list";
+import { $findMatchingParent } from "@lexical/utils";
 import {
   $createLineBreakNode,
   $createParagraphNode,
   $isElementNode,
   $isParagraphNode,
   $isTextNode,
+  $setState,
 } from "lexical";
 
 import { $isUnmarkedItem } from "../utils/list-marker";
+import { continuationIndentState } from "./continuation-line-break";
 import { $importedTodoIndent } from "./markdown-nfm-raw-transformer";
 
 /*
@@ -107,6 +110,29 @@ export function $isTodoContinuation(node: LexicalNode | null): boolean {
   return above?.getType() === "check-block";
 }
 
+/**
+ * The block a continuation line on the line of `node` goes on: the to-do
+ * right above it, or the last item of the list right above it — a blank
+ * line between ends the block. Not one whose last line ends in markdown's
+ * line break: the line after that is its own (TODO_NEXT_LINE, Lexical).
+ */
+function $continuationTarget(node: LexicalNode): ElementNode | null {
+  const above = node.getPreviousSibling();
+  let target: ElementNode | null = null;
+  if ($isElementNode(above) && above.getType() === "check-block") {
+    target = above;
+  } else if ($isListNode(above)) {
+    const last = above.getLastDescendant();
+    const item = last ? $findMatchingParent(last, $isListItemNode) : null;
+    if ($isListItemNode(item) && item.getTextContentSize() > 0) target = item;
+  }
+  const end = target?.getLastDescendant();
+  if ($isTextNode(end) && /(\\| {2,})$/.test(end.getTextContent())) {
+    return null;
+  }
+  return target;
+}
+
 /** The to-do (or words under one) just above `node`, blank lines between not counting. */
 function $todoContext(node: LexicalNode): boolean {
   let above = node.getPreviousSibling();
@@ -141,9 +167,22 @@ export const CONTINUATION: ElementTransformer = {
   // words under a to-do. A list marker is a list item's, not words.
   regExp: /^(?=([ \t]*)(?![-*+] |\d+[.)] )\S)/,
   replace: (parentNode, children, match) => {
-    if (!$todoContext(parentNode)) return false;
     const leading = match[1] ?? "";
     const first = children[0];
+    // Indented with spaces, right under a to-do or list item: a
+    // continuation line, part of that block (see continuation-line-break).
+    const target = /^ +$/.test(leading)
+      ? $continuationTarget(parentNode)
+      : null;
+    if (target && $isTextNode(first)) {
+      first.setTextContent(first.getTextContent().slice(leading.length));
+      const lineBreak = $createLineBreakNode();
+      $setState(lineBreak, continuationIndentState, leading);
+      target.append(lineBreak, ...children);
+      parentNode.remove();
+      return;
+    }
+    if (!$todoContext(parentNode)) return false;
     if ($isTextNode(first)) {
       first.setTextContent(first.getTextContent().slice(leading.length));
     }

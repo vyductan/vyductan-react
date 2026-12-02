@@ -110,7 +110,9 @@ export function cleanCopiedHtml(
     if (kept.length > 0) element.className = kept.join(" ");
     else element.removeAttribute("class");
     const style = element.getAttribute("style");
-    if (style !== null) {
+    // A line break's kept new line keeps what keeps it: bare, it collapsed
+    // into a space (see line-break-html-export).
+    if (style !== null && !isKeptNewLine(element)) {
       element.style.removeProperty("white-space");
       if (element.style.length === 0) element.removeAttribute("style");
     }
@@ -386,10 +388,15 @@ function cellListsAsLines(doc: Document, fromCell: boolean) {
  * The text with the spaces that would collapse made non-breaking: every
  * other one in a run, and one at either edge of a line.
  */
+/** A line break inside a block, as the editor exports it. */
+const isKeptNewLine = (element: Element) =>
+  element.tagName === "SPAN" && element.textContent === "\n";
+
 function keepSpaces(text: Text): string {
   const isLineEdge = (beside: Node | null) =>
     beside === null ||
-    (beside instanceof HTMLElement && beside.tagName === "BR");
+    (beside instanceof HTMLElement &&
+      (beside.tagName === "BR" || isKeptNewLine(beside)));
   const atStart = isLineEdge(previousInLine(text));
   const atEnd = isLineEdge(nextInLine(text));
 

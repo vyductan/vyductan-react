@@ -1,4 +1,9 @@
-import type { DOMExportOutput, LexicalEditor, LexicalNode } from "lexical";
+import type {
+  DOMExportOutput,
+  DOMExportOutputMap,
+  LexicalEditor,
+  LexicalNode,
+} from "lexical";
 import { $isListItemNode, $isListNode, ListItemNode } from "@lexical/list";
 import { isHTMLElement } from "lexical";
 
@@ -36,6 +41,6 @@ function exportChecklistItem(
 }
 
 /** For the editor's `html.export`. */
-export const checklistHtmlExportMap = new Map([
+export const checklistHtmlExportMap: DOMExportOutputMap = new Map([
   [ListItemNode, exportChecklistItem],
 ]);

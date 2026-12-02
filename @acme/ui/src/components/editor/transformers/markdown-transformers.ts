@@ -28,6 +28,10 @@ import {
 } from "../transformers/markdown-image-transformer";
 import { TABLE } from "../transformers/markdown-table-transformer";
 import {
+  CONTINUATION_LINE_BREAK,
+  writeContinuationBreaks,
+} from "./continuation-line-break";
+import {
   CONTINUATION,
   TODO_NEXT_LINE,
 } from "./markdown-continuation-transformer";
@@ -68,7 +72,11 @@ export const CHECK_BLOCK: ElementTransformer = {
     // Its own next lines (Shift+Enter) end in a backslash, markdown's line
     // break: a line at the margin under a to-do is a line of its own, and
     // a new line alone read back out of the to-do. See CONTINUATION.
-    const words = traverseChildren(node).replaceAll("\n", "\\\n");
+    // A continuation line read from the file is written as it was read:
+    // a new line and its indent, no backslash (see continuation-line-break).
+    const words = writeContinuationBreaks(
+      traverseChildren(node).replaceAll("\n", "\\\n"),
+    );
     return `${indent}- [${isChecked ? "x" : " "}] ${words}`;
   },
   // A space, or the line's end: an empty to-do's trailing space is trimmed
@@ -208,6 +216,8 @@ export const MARKDOWN_DOCUMENT_TRANSFORMERS: Array<Transformer> = [
   NFM_BLOCK_COLOR_IMPORT,
   NFM_RAW_INLINE,
   ...MULTILINE_ELEMENT_TRANSFORMERS,
+  // Writes the line breaks CONTINUATION reads (continuation lines).
+  CONTINUATION_LINE_BREAK,
   // Last: it reads any line below a to-do that nothing before it took.
   CONTINUATION,
 ];

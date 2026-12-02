@@ -18,6 +18,7 @@ import {
   NfmRawBlockNode,
   NfmRawInlineNode,
 } from "../nodes/nfm-raw-node";
+import { writeContinuationBreaks } from "./continuation-line-break";
 import { $exportListWithUnmarked } from "./markdown-continuation-transformer";
 import { findClosingLine } from "./markdown-nfm-blocks-transformer";
 
@@ -109,16 +110,21 @@ export const NFM_RAW_INLINE: TextMatchTransformer = {
 function withTabIndent(transformer: ElementTransformer): ElementTransformer {
   return {
     ...transformer,
-    export: (node, traverseChildren) =>
-      ($isListNode(node)
-        ? $exportListWithUnmarked(node, traverseChildren)
-        : null) ??
-      transformer
-        .export(node, traverseChildren)
-        ?.replaceAll(/^(?: {4})+/gm, (spaces) =>
-          "\t".repeat(spaces.length / 4),
-        ) ??
-      null,
+    // A continuation line's break is written last: its indent is the
+    // file's, not a nesting to turn into tabs.
+    export: (node, traverseChildren) => {
+      const markdown =
+        ($isListNode(node)
+          ? $exportListWithUnmarked(node, traverseChildren)
+          : null) ??
+        transformer
+          .export(node, traverseChildren)
+          ?.replaceAll(/^(?: {4})+/gm, (spaces) =>
+            "\t".repeat(spaces.length / 4),
+          ) ??
+        null;
+      return markdown === null ? null : writeContinuationBreaks(markdown);
+    },
     replace: (parentNode, children, match, isImport) => {
       if (!isImport) {
         // Typed ("- ") on an indented line — under a to-do, say — the item

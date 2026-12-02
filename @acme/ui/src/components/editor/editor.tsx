@@ -25,6 +25,7 @@ import { toEditorState } from "./to-editor-state";
 import { ariaHeadingHtmlImportMap } from "./utils/aria-heading-import";
 import { checklistHtmlExportMap } from "./utils/checklist-html-export";
 import { inlineStyleHtmlImportMap } from "./utils/html-inline-style-import";
+import { lineBreakHtmlExportMap } from "./utils/line-break-html-export";
 
 const editorConfig: InitialConfigType = {
   namespace: "Editor",
@@ -33,8 +34,9 @@ const editorConfig: InitialConfigType = {
   // Without this, opening saved HTML drops every inline color it contained.
   html: {
     import: { ...inlineStyleHtmlImportMap, ...ariaHeadingHtmlImportMap },
-    // A copied checklist pastes in Notion as to-dos, not bullets.
-    export: checklistHtmlExportMap,
+    // Copied out, a checklist pastes in Notion as to-dos, not bullets, and
+    // a line break inside a block stays one.
+    export: new Map([...checklistHtmlExportMap, ...lineBreakHtmlExportMap]),
   },
   onError: (error: Error) => {
     console.error(error);

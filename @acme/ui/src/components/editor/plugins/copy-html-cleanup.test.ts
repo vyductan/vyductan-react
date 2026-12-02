@@ -301,3 +301,20 @@ describe("cleanCopiedHtml, nested lists", () => {
     );
   });
 });
+
+/**
+ * A line break inside a block is exported as a new line kept by `white-space:
+ * pre-wrap` (Notion drops a `<br>` there and runs the lines together). The
+ * clean took the `white-space` off it with the rest, and the bare new line
+ * collapsed into a space.
+ */
+test("a line break's kept new line stays kept", () => {
+  const pre = (text: string) =>
+    `<span style="white-space: pre-wrap;">${text}</span>`;
+
+  expect(
+    cleanCopiedHtml(`<p>${pre("first line,")}${pre("\n")}${pre("second")}</p>`),
+  ).toBe(
+    '<p>first line,<span style="white-space: pre-wrap;">\n</span>second</p>',
+  );
+});
