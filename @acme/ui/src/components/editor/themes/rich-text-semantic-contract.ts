@@ -228,11 +228,11 @@ export const richTextSemanticContract = {
   // mr-[11px] below): a nested to-do's box stands under its parent's words,
   // as in Notion. Over the editor's 40px, set on the same element.
   checkBlock:
-    'flex items-start my-1 [--lexical-indent-base-value:calc(1rem_+_14px)]! *:data-[lexical-text="true"]:flex-1 *:data-[lexical-text="true"]:min-w-0',
+    'flex items-start my-1 [--lexical-indent-base-value:calc(1rem_+_14px)]! *:data-[lexical-text="true"]:flex-1 *:data-[lexical-text="true"]:min-w-0 *:data-check-content:flex-1 *:data-check-content:min-w-0',
   // The same box as a checklist item's (CHECK_ITEM): a to-do made here is
   // one, and the same to-do read back from markdown is a check block.
   checkBlockIcon:
     "mt-[calc((1lh_-_1rem)/2)] mr-[11px] ml-[3px] size-4 shrink-0 rounded-[3px] border-[1.5px] border-solid border-foreground/70",
   checkBlockChecked:
-    '*:data-[lexical-text="true"]:line-through *:data-[lexical-text="true"]:text-muted-foreground *:data-check-icon:border-primary *:data-check-icon:bg-primary *:data-check-icon:relative *:data-check-icon:after:content-[""] *:data-check-icon:after:absolute *:data-check-icon:after:top-[3px] *:data-check-icon:after:left-[5.5px] *:data-check-icon:after:w-[3px] *:data-check-icon:after:h-[6px] *:data-check-icon:after:rotate-45 *:data-check-icon:after:border-r-2 *:data-check-icon:after:border-b-2 *:data-check-icon:after:border-white',
+    '*:data-[lexical-text="true"]:line-through *:data-[lexical-text="true"]:text-muted-foreground *:data-check-content:line-through *:data-check-content:text-muted-foreground *:data-check-icon:border-primary *:data-check-icon:bg-primary *:data-check-icon:relative *:data-check-icon:after:content-[""] *:data-check-icon:after:absolute *:data-check-icon:after:top-[3px] *:data-check-icon:after:left-[5.5px] *:data-check-icon:after:w-[3px] *:data-check-icon:after:h-[6px] *:data-check-icon:after:rotate-45 *:data-check-icon:after:border-r-2 *:data-check-icon:after:border-b-2 *:data-check-icon:after:border-white',
 } satisfies RichTextSemanticContract;

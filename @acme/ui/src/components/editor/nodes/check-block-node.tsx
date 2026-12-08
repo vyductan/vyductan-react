@@ -3,6 +3,7 @@ import type {
   DOMConversionOutput,
   DOMExportOutput,
   EditorConfig,
+  ElementDOMSlot,
   LexicalNode,
   NodeKey,
   RangeSelection,
@@ -51,12 +52,27 @@ export class CheckBlockNode extends ElementNode {
     if (iconClass) icon.className = iconClass;
     div.append(icon);
 
+    // Children render into this wrapper (see getDOMSlot), not into the flex
+    // row itself — otherwise every text run, inline code and link becomes its
+    // own flex item and a mixed-format line splits into columns.
+    const content = document.createElement("span");
+    content.dataset.checkContent = "true";
+    div.append(content);
+
     const checkBlockChecked = theme.checkBlockChecked as string | undefined;
     if (this.__checked && checkBlockChecked) {
       div.classList.add(...checkBlockChecked.split(" "));
       icon.dataset.checked = "true";
     }
     return div;
+  }
+
+  getDOMSlot(element: HTMLElement): ElementDOMSlot<HTMLElement> {
+    const content = element.querySelector<HTMLElement>(
+      ":scope > [data-check-content]",
+    );
+    const slot = super.getDOMSlot(element);
+    return content ? slot.withElement(content) : slot;
   }
 
   updateDOM(
