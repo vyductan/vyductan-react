@@ -205,4 +205,37 @@ describe("AutoComplete", () => {
     expect(screen.getByText("Administrator")).toBeInTheDocument();
     expect(screen.getByText("Editor")).toBeInTheDocument();
   });
+
+  test("renders grouped options under their headings and selects inside a group", () => {
+    const changes: unknown[] = [];
+    render(
+      React.createElement(AutoComplete, {
+        open: true,
+        value: "b2",
+        onChange: (value: unknown) => changes.push(value),
+        options: [
+          { label: "Loose", value: "loose" },
+          { label: "Group A", options: [{ label: "A one", value: "a1" }] },
+          {
+            label: "Group B",
+            options: [
+              { label: "B one", value: "b1" },
+              { label: "B two", value: "b2" },
+            ],
+          },
+        ],
+      }),
+    );
+
+    expect(screen.getByText("Group A")).toBeInTheDocument();
+    expect(screen.getByText("Group B")).toBeInTheDocument();
+    // The trigger finds a selection that lives inside a group.
+    const trigger = screen
+      .getAllByRole("combobox")
+      .find((element) => element.tagName === "BUTTON");
+    expect(trigger).toHaveTextContent("B two");
+
+    fireEvent.click(screen.getByText("A one"));
+    expect(changes).toEqual(["a1"]);
+  });
 });

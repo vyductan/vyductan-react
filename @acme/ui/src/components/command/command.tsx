@@ -4,7 +4,11 @@ import { useMergedState } from "@rc-component/util";
 import { tagColors } from "@acme/ui/components/tag";
 import { cn } from "@acme/ui/lib/utils";
 
-import type { OptionType } from "../select/types";
+import type {
+  GroupOptionType,
+  OptionType,
+  SelectOption,
+} from "../select/types";
 import type { CommandRootProps as CommandRootProperties } from "./_components";
 import { Icon } from "../../icons";
 import {
@@ -39,7 +43,12 @@ export type OwnCommandProps<TValue extends CommandValueType = string> = Omit<
   "defaultValue" | "value" | "onChange"
 > &
   (CommandSingleValue<TValue> | CommandMultipleValue<TValue>) & {
-    options: OptionType<TValue>[];
+    /**
+     * Options, or AntD-style groups of them (`{ label, options }`), which
+     * render under their label as a heading. A run of plain options between
+     * groups shares one unlabeled group.
+     */
+    options: SelectOption<TValue>[];
 
     empty?: React.ReactNode;
     placeholder?: string;
@@ -61,6 +70,7 @@ export type OwnCommandProps<TValue extends CommandValueType = string> = Omit<
       icon?: (option: OptionType<TValue>) => React.ReactNode;
       label?: (option: OptionType<TValue>) => React.ReactNode;
     };
+    /** Receives the options flattened: groups are not passed through. */
     optionsRender?: (options: OptionType<TValue>[]) => React.ReactNode;
 
     dropdownRender?: (originalNode: React.ReactNode) => React.ReactNode;
@@ -72,6 +82,40 @@ type CommandProperties<TValue extends CommandValueType = string> = XOR<
   ShadcnCommandProperties
 >;
 
+const isGroupOption = <TValue extends CommandValueType>(
+  option: SelectOption<TValue>,
+): option is GroupOptionType<TValue> =>
+  "options" in option && Array.isArray(option.options);
+
+/** Every option, groups opened up — for lookups by value. */
+export const flattenOptions = <TValue extends CommandValueType>(
+  options: SelectOption<TValue>[],
+): OptionType<TValue>[] =>
+  options.flatMap((option) =>
+    isGroupOption(option) ? option.options : [option],
+  );
+
+/**
+ * Consecutive plain options folded into one unlabeled section, each group its
+ * own labeled one — the sections the panel renders, in order.
+ */
+const toSections = <TValue extends CommandValueType>(
+  options: SelectOption<TValue>[],
+): { label?: React.ReactNode; options: OptionType<TValue>[] }[] => {
+  const sections: { label?: React.ReactNode; options: OptionType<TValue>[] }[] =
+    [];
+  for (const option of options) {
+    if (isGroupOption(option)) {
+      sections.push({ label: option.label, options: option.options });
+      continue;
+    }
+    const last = sections.at(-1);
+    if (last && last.label === undefined) last.options.push(option);
+    else sections.push({ options: [option] });
+  }
+  return sections;
+};
+
 const Command = <TValue extends CommandValueType = string>(
   properties: CommandProperties<TValue>,
 ) => {
@@ -79,13 +123,13 @@ const Command = <TValue extends CommandValueType = string>(
     value: properties.value,
     onChange: (value) => {
       if ((mode === undefined || mode === "default") && !Array.isArray(value)) {
-        const option = options.find((o) => o.value === value);
+        const option = flatOptions.find((o) => o.value === value);
         onChange?.(option?.value, option);
         return;
       } else if (mode === "multiple" && Array.isArray(value)) {
         onChange?.(
           value,
-          options.filter((o) => value.includes(o.value)),
+          flatOptions.filter((o) => value.includes(o.value)),
         );
         return;
       }
@@ -124,78 +168,88 @@ const Command = <TValue extends CommandValueType = string>(
 
     dropdownFooter,
   } = properties;
+  const flatOptions = flattenOptions(options);
   // ======================= TAGS/MULTIPLE MODE =======================
   // const isDefault = !mode || mode === "default";
   // const isTags = mode === "tags";
   // const isMultiple = mode === "multiple" || isTags;
 
+  const renderItem = (o: OptionType<TValue>) => (
+    <CommandItem
+      key={o.value.toString()}
+      value={o.value.toString()}
+      onSelect={() => {
+        if (mode === "multiple" && Array.isArray(value)) {
+          if (value.includes(o.value)) {
+            setValue(value.filter((x) => x !== o.value));
+          } else {
+            setValue([...value, o.value]);
+          }
+        } else {
+          setValue(o.value);
+        }
+        o.onSelect?.();
+      }}
+      checked={
+        o.checked ??
+        (Array.isArray(value) ? value.includes(o.value) : value === o.value)
+      }
+      className={cn(
+        o.color ? tagColors[o.color] : "",
+        o.color ? "hover:bg-current/10" : "",
+        o.className,
+      )}
+    >
+      {optionRender?.icon ? (
+        <span className="mr-2 inline-flex shrink-0 items-center">
+          {optionRender.icon(o)}
+        </span>
+      ) : (
+        o.icon && <Icon icon={o.icon} />
+      )}
+      {optionRender?.label ? optionRender.label(o) : o.label}
+    </CommandItem>
+  );
+
+  // A value outside the options is not listed — same as AntD (2025-02-24).
   const panel = (
     <CommandList>
       <CommandEmpty>{empty ?? defaultEmpty}</CommandEmpty>
-      <CommandGroup className={groupClassName}>
-        {/* to allow user set value that not in options - update 20250224 should not show - same antd */}
-        {/* {!Array.isArray(value) &&
-          !!value &&
-          !options.some((o) => o.value === value) &&
-          value !== "" && (
-            <CommandItem checked={true} value={value as string}>
-              {value}
-            </CommandItem>
-          )} */}
-        {options.length > 0 ? (
-          optionsRender ? (
-            optionsRender(options)
-          ) : (
-            options.map((o) => (
-              <CommandItem
-                key={o.value.toString()}
-                value={o.value.toString()}
-                onSelect={() => {
-                  if (mode === "multiple" && Array.isArray(value)) {
-                    if (value.includes(o.value)) {
-                      setValue(value.filter((x) => x !== o.value));
-                    } else {
-                      setValue([...value, o.value]);
-                    }
-                  } else {
-                    setValue(o.value);
-                  }
-                  o.onSelect?.();
-                }}
-                checked={
-                  o.checked ??
-                  (Array.isArray(value)
-                    ? value.includes(o.value)
-                    : value === o.value)
-                }
-                className={cn(
-                  o.color ? tagColors[o.color] : "",
-                  o.color ? "hover:bg-current/10" : "",
-                  o.className,
-                )}
-              >
-                {optionRender?.icon ? (
-                  <span className="mr-2 inline-flex shrink-0 items-center">
-                    {optionRender.icon(o)}
-                  </span>
-                ) : (
-                  o.icon && <Icon icon={o.icon} />
-                )}
-                {optionRender?.label ? optionRender.label(o) : o.label}
-              </CommandItem>
-            ))
-          )
-        ) : (
-          <>{/* <CommandEmpty>{empty ?? defaultEmpty}</CommandEmpty> */}</>
-        )}
-      </CommandGroup>
+      {optionsRender ? (
+        <CommandGroup className={groupClassName}>
+          {flatOptions.length > 0 && optionsRender(flatOptions)}
+        </CommandGroup>
+      ) : (
+        // cmdk hides a group whose items all fail the search, heading
+        // included, so a filtered list never shows an empty section.
+        toSections(options).map((section, index) => (
+          <CommandGroup
+            key={index}
+            heading={section.label}
+            className={groupClassName}
+          >
+            {section.options.map((o) => renderItem(o))}
+          </CommandGroup>
+        ))
+      )}
     </CommandList>
   );
 
   const PanelComp = dropdownRender ? dropdownRender(panel) : panel;
 
   return (
-    <CommandRoot filter={filter}>
+    <CommandRoot
+      filter={filter}
+      // AntD-like: on open, highlight the selected option instead of the
+      // first one. cmdk scrolls its highlighted item into view on mount, so
+      // this also brings a selection far down a long list into sight —
+      // without it cmdk highlights the first item and scrolls to the top.
+      defaultValue={
+        !Array.isArray(value) && value !== undefined && value !== ""
+          ? value.toString()
+          : undefined
+      }
+    >
       {/* When hidden, wrap the whole input chrome (search icon + border) in
           sr-only so the row disappears but the input stays mounted to drive
           filtering. Applying sr-only to CommandInput's className only hides the

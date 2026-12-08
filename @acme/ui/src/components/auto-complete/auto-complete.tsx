@@ -11,9 +11,9 @@ import type { AnyObject } from "../_util/type";
 import type { CommandProps as CommandProperties } from "../command";
 import type { SizeType } from "../config-provider/size-context";
 import type { PopoverContentProps as PopoverContentProperties } from "../popover";
-import type { OptionType } from "../select/types";
+import type { OptionType, SelectOption } from "../select/types";
 import { Button, LoadingIcon } from "../button";
-import { Command } from "../command";
+import { Command, flattenOptions } from "../command";
 import { Input } from "../input";
 import { inputSizeVariants } from "../input/variants";
 import { Popover } from "../popover";
@@ -38,7 +38,12 @@ export type AutoCompleteProps<
     value?: TValue;
     defaultValue?: TValue;
     onChange?: (value?: TValue, option?: OptionType<TValue, TRecord>) => void;
-    options: OptionType<TValue, TRecord>[];
+    /**
+     * Options, or AntD-style groups of them (`{ label, options }`). Two
+     * alternatives rather than one SelectOption array so a plain list still
+     * infers TRecord from all of its options, not just the first.
+     */
+    options: OptionType<TValue, TRecord>[] | SelectOption<TValue>[];
     optionsToSearch?: { value: string; label: string }[];
     optionLabelProp?: string;
 
@@ -92,11 +97,13 @@ const AutoComplete = <
   onFocusOutside,
   ...properties
 }: AutoCompleteProps<TValue, TRecord>) => {
+  // Lookups by value see through groups; only the panel renders them.
+  const flatOptions = flattenOptions(options) as OptionType<TValue, TRecord>[];
   /* Filter Detault*/
   const filter =
     filterProperty ??
     ((value, search, _) => {
-      const label = (optionsToSearch ?? options)
+      const label = (optionsToSearch ?? flatOptions)
         .find((item) => String(item.value) === String(value))
         ?.label?.toString();
       if (
@@ -119,12 +126,12 @@ const AutoComplete = <
     onChange: (value) => {
       onChange?.(
         value,
-        options.find((o) => o.value === value),
+        flatOptions.find((o) => o.value === value),
       );
       setOpen(false);
       if (mode === "input") {
         // When a value is selected, reflect its label into the input text
-        const o = options.find((o) => o.value === value);
+        const o = flatOptions.find((o) => o.value === value);
         if (o) {
           setSearch(String(getOptionLabel(o)));
         } else {
@@ -138,7 +145,7 @@ const AutoComplete = <
   // Wraps the input in "input" mode; used as the Popover anchor. Interactions
   // inside it must not dismiss the panel (see onInteractOutside below).
   const inputWrapperRef = React.useRef<HTMLDivElement>(null);
-  const selectedOption = options.find((option) => option.value === value);
+  const selectedOption = flatOptions.find((option) => option.value === value);
   const selectedTagColor = tagColors[selectedOption?.color ?? ""];
   const selectedHoverTagColor =
     "hover:" + selectedTagColor?.slice(0, selectedTagColor?.indexOf(" "));
@@ -217,7 +224,7 @@ const AutoComplete = <
   if (mode === "input") {
     // Input trigger mode
     const selectFirstIfSingle = () => {
-      const matches = options.filter(
+      const matches = flatOptions.filter(
         (o) => filter(o.value.toString(), search) > 0,
       );
       if (matches.length === 1) {
