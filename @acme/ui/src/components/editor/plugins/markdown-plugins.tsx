@@ -2,13 +2,11 @@
 
 import type { EditorState } from "lexical";
 import { useEffect, useRef } from "react";
-import {
-  $convertFromMarkdownString,
-  $convertToMarkdownString,
-} from "@lexical/markdown";
+import { $convertFromMarkdownString } from "@lexical/markdown";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 
+import { $convertToMarkdownDocument } from "../transformers/markdown-document-export";
 import { MARKDOWN_DOCUMENT_TRANSFORMERS } from "../transformers/markdown-transformers";
 
 // Plugin to initialize editor with markdown content
@@ -51,9 +49,7 @@ export function MarkdownPlugins({
         ignoreSelectionChange={true}
         onChange={(editorState) => {
           editorState.read(() => {
-            const markdown = $convertToMarkdownString(
-              MARKDOWN_DOCUMENT_TRANSFORMERS,
-            );
+            const markdown = $convertToMarkdownDocument();
             onChange?.(markdown, editorState);
           });
         }}

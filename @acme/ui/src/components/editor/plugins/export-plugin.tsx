@@ -9,7 +9,6 @@
 
 import type { LexicalEditor } from "lexical";
 import { useState } from "react";
-import { $convertToMarkdownString } from "@lexical/markdown";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { $getRoot } from "lexical";
 import { DownloadIcon, FileIcon, FileTextIcon } from "lucide-react";
@@ -22,7 +21,7 @@ import {
   TooltipTrigger,
 } from "@acme/ui/components/tooltip";
 
-import { MARKDOWN_DOCUMENT_TRANSFORMERS } from "../transformers/markdown-transformers";
+import { $convertToMarkdownDocument } from "../transformers/markdown-document-export";
 
 /**
  * Export to PDF using browser print functionality
@@ -33,7 +32,7 @@ function exportToPDF(editor: LexicalEditor, fileName: string) {
 
   editorState.read(() => {
     const _root = $getRoot();
-    const markdown = $convertToMarkdownString(MARKDOWN_DOCUMENT_TRANSFORMERS);
+    const markdown = $convertToMarkdownDocument();
 
     // Convert markdown to HTML for better PDF rendering
     // Simple markdown to HTML conversion
@@ -109,7 +108,7 @@ function exportToWord(editor: LexicalEditor, fileName: string) {
 
   editorState.read(() => {
     const _root = $getRoot();
-    const markdown = $convertToMarkdownString(MARKDOWN_DOCUMENT_TRANSFORMERS);
+    const markdown = $convertToMarkdownDocument();
 
     // Convert markdown to HTML
     htmlContent = markdown
