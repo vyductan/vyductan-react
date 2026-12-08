@@ -138,6 +138,15 @@ overrides:
   # 21.0.4. GHSA-834v-8h66-3h79.
   happy-dom@>=17.0.0 <21.0.4: ">=21.0.4 <22"
 
+  # @storybook/react-vite@10.x asks @joshwooding/vite-plugin-react-docgen-typescript
+  # ^0.7.0, which asks glob ^13.0.1 (0.9.1 dropped glob for tinyglobby).
+  # glob <= 14.0.5 has ignore-pattern bypasses (GHSA-qxr8-q827-836c, GHSA-c6wh-w8c3-cv3g).
+  glob@<14.0.6: ">=14.0.6 <15"
+
+  # engine.io-client@6.6.8 (latest, under @heyputer/puter.js -> socket.io-client)
+  # pins `ws: ~8.21.0` (<8.22.0). Memory-exhaustion DoS, fixed in 8.23.0.
+  "ws@>=8.0.0 <8.23.0": ">=8.23.0 <9"
+
 allowBuilds:
   "@swc/core": true
   "@tailwindcss/oxide": true
