@@ -7,6 +7,7 @@ import {
   $isListNode,
 } from "@lexical/list";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { $createHeadingNode, $isHeadingNode } from "@lexical/rich-text";
 import { render, waitFor } from "@testing-library/react";
 import {
   $createParagraphNode,
@@ -171,12 +172,12 @@ test("still pastes blocks when the copy spans more than one", async () => {
 });
 
 /**
- * The same, the way it is usually done: the words are a nested item ("a."),
- * and highlighting a whole line — a triple-click, or a drag to its end —
- * carries the selection to the very start of the next line. Nothing of that
- * next line is selected, so it is still a copy from inside one block.
+ * Highlighting a whole line — a triple-click, or a drag to its end — carries
+ * the selection to the very start of the next line. Nothing of that next line
+ * is selected, so this is a copy of exactly one whole block: as in Notion it
+ * keeps its list, and the next line does not come along.
  */
-test("treats a whole-line selection ending at the next line's start as one block", async () => {
+test("copies a whole-line selection ending at the next line's start as that one block", async () => {
   let editor: LexicalEditor | null = null;
 
   render(
@@ -237,9 +238,18 @@ test("treats a whole-line selection ending at the next line's start as one block
   });
   fire(contentEditable, "paste", clipboard);
 
+  expect(clipboard.getData("text/plain")).not.toContain("Next line");
   await waitFor(() => {
-    const [first] = shape(live);
-    expect(first).toStrictEqual(["list", "bullet", WORDS]);
+    // The pasted numbered item lands above the existing numbered list, which
+    // Lexical then merges with it.
+    const firstLine = live.getEditorState().read(() => {
+      const first = $getRoot().getFirstChild();
+      return $isListNode(first)
+        ? [first.getListType(), first.getFirstChild()?.getTextContent()]
+        : null;
+    });
+    expect(firstLine).toStrictEqual(["number", WORDS]);
+    expect(contentEditable.textContent?.match(/Next line/g)).toHaveLength(1);
   });
 });
 
@@ -317,4 +327,95 @@ test("keeps a copied numbered list numbered, nested items and all", async () => 
     expect(lists).not.toContain("bullet");
     expect(contentEditable.textContent?.match(/22/g)).toHaveLength(2);
   });
+});
+
+async function setUpHeading() {
+  let editor: LexicalEditor | null = null;
+
+  render(
+    <Editor autoFocus={false}>
+      <EditorRefPlugin onReady={(next) => (editor = next)} />
+    </Editor>,
+  );
+  await waitFor(() => expect(editor).not.toBeNull());
+  const live = editor as unknown as LexicalEditor;
+
+  live.update(() => {
+    const root = $getRoot();
+    root.clear();
+    root.append(
+      $createHeadingNode("h2").append($createTextNode("[2026-09-23]")),
+      $createParagraphNode(),
+    );
+  });
+
+  const contentEditable = await waitFor(() => {
+    const node = document.querySelector<HTMLElement>(
+      '[contenteditable="true"]',
+    );
+    expect(node?.textContent).toContain("[2026-09-23]");
+    return node!;
+  });
+  contentEditable.focus();
+
+  return { live, contentEditable };
+}
+
+const selectHeadingText = (live: LexicalEditor, from: number, to: number) =>
+  live.update(() => {
+    const heading = $getRoot().getFirstChild();
+    const text = $isHeadingNode(heading) ? heading.getFirstChild() : null;
+    if ($isTextNode(text)) text.select(from, to);
+  });
+
+const pasteIntoEmptyLine = (
+  live: LexicalEditor,
+  contentEditable: HTMLElement,
+  clipboard: DataTransfer,
+) => {
+  live.update(() => {
+    $getRoot().getLastChild()?.selectEnd();
+  });
+  fire(contentEditable, "paste", clipboard);
+};
+
+/**
+ * As in Notion: every character of one block, start to end, copies as that
+ * block. A heading highlighted whole pastes back as a heading.
+ */
+test("pastes a heading copied whole as a heading", async () => {
+  const { live, contentEditable } = await setUpHeading();
+
+  selectHeadingText(live, 0, "[2026-09-23]".length);
+  const clipboard = new DataTransfer();
+  fire(contentEditable, "copy", clipboard);
+  expect(clipboard.getData("text/html")).toMatch(/<h2/);
+
+  pasteIntoEmptyLine(live, contentEditable, clipboard);
+
+  await waitFor(() =>
+    expect(shape(live)).toStrictEqual([
+      ["heading", null, "[2026-09-23]"],
+      ["heading", null, "[2026-09-23]"],
+    ]),
+  );
+});
+
+/** Part of a heading is still just words. */
+test("pastes part of a heading as plain words", async () => {
+  const { live, contentEditable } = await setUpHeading();
+
+  selectHeadingText(live, 1, 5);
+  const clipboard = new DataTransfer();
+  fire(contentEditable, "copy", clipboard);
+  expect(clipboard.getData("text/plain")).toBe("2026");
+
+  pasteIntoEmptyLine(live, contentEditable, clipboard);
+
+  await waitFor(() =>
+    expect(shape(live)).toStrictEqual([
+      ["heading", null, "[2026-09-23]"],
+      ["paragraph", null, "2026"],
+    ]),
+  );
 });

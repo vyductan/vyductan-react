@@ -163,6 +163,25 @@ function $blockOf(point: PointType): LexicalNode | null {
   return null;
 }
 
+/** Whether a point is at the very end of its block, after all of its text. */
+function $isAtBlockEnd(point: PointType, block: LexicalNode): boolean {
+  const last = $isElementNode(block) ? block.getLastDescendant() : block;
+  if (last === null) return point.getNode().is(block);
+  const node = point.getNode();
+  if ($isTextNode(last)) {
+    return node.is(last) && point.offset === last.getTextContentSize();
+  }
+  // A non-text last descendant (an image, a line break): the point sits on
+  // its parent element, after it.
+  const parent = last.getParent();
+  return (
+    parent !== null &&
+    node.is(parent) &&
+    point.type === "element" &&
+    point.offset === parent.getChildrenSize()
+  );
+}
+
 /**
  * A selection over the whole of `block`, for serializing it, the editor's
  * own selection untouched. `select()` on an element puts a collapsed caret at
@@ -191,7 +210,12 @@ function $isAtBlockStart(point: PointType, block: LexicalNode): boolean {
 }
 
 /**
- * The selection as the person meant it, and whether it lies inside one block.
+ * The selection as the person meant it, and whether its copy should carry
+ * only inline content.
+ *
+ * As in Notion: part of one block copies as words that join the line they are
+ * pasted on, while the whole of one block — every character, start to end —
+ * copies as that block, so a heading pastes back as a heading.
  *
  * Highlighting a whole line — a triple-click, or a drag to its end — carries
  * the selection to offset 0 of the next line. Nothing of that line is
@@ -201,7 +225,7 @@ function $isAtBlockStart(point: PointType, block: LexicalNode): boolean {
  */
 function $selectionForCopy(selection: RangeSelection): {
   selection: RangeSelection;
-  withinOneBlock: boolean;
+  inlineOnly: boolean;
 } {
   const copy = selection.clone();
   const backward = copy.isBackward();
@@ -235,11 +259,14 @@ function $selectionForCopy(selection: RangeSelection): {
     }
   }
 
-  return {
-    selection: copy,
-    withinOneBlock:
-      startBlock !== null && endBlock !== null && startBlock.is(endBlock),
-  };
+  const withinOneBlock =
+    startBlock !== null && endBlock !== null && startBlock.is(endBlock);
+  const wholeBlock =
+    withinOneBlock &&
+    $isAtBlockStart(start, startBlock) &&
+    $isAtBlockEnd(end, startBlock);
+
+  return { selection: copy, inlineOnly: withinOneBlock && !wholeBlock };
 }
 
 /** Inline node types — what is left once the blocks around a copy are gone. */
@@ -348,13 +375,13 @@ export function BlockCopyPastePlugin(): null {
               return;
             }
 
-            const { selection: meant, withinOneBlock } =
+            const { selection: meant, inlineOnly } =
               $selectionForCopy(currentSelection);
             const clipboardData = $getClipboardDataFromSelection(meant);
 
             // Words copied from inside one block carry no block of their
             // own, as in Notion: pasted, they join the line they land on.
-            if (withinOneBlock) {
+            if (inlineOnly) {
               const lexical = clipboardData["application/x-lexical-editor"];
               if (lexical) {
                 clipboardData["application/x-lexical-editor"] =
@@ -472,13 +499,13 @@ export function BlockCopyPastePlugin(): null {
               return;
             }
 
-            const { selection: meant, withinOneBlock } =
+            const { selection: meant, inlineOnly } =
               $selectionForCopy(currentSelection);
             const clipboardData = $getClipboardDataFromSelection(meant);
 
             // Words copied from inside one block carry no block of their
             // own, as in Notion: pasted, they join the line they land on.
-            if (withinOneBlock) {
+            if (inlineOnly) {
               const lexical = clipboardData["application/x-lexical-editor"];
               if (lexical) {
                 clipboardData["application/x-lexical-editor"] =
