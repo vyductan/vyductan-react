@@ -33,13 +33,35 @@ export type SerializedEquationNode = Spread<
   SerializedLexicalNode
 >;
 
+// btoa/atob only speak Latin1: an equation with any other character (a
+// Vietnamese word in \text{}, a "≤") made exportDOM throw, and because Lexical
+// exports every node of the document on copy, one such equation anywhere broke
+// copying everything. Base64 the UTF-8 bytes instead.
+function encodeEquation(equation: string): string {
+  let binary = "";
+  for (const byte of new TextEncoder().encode(equation)) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+function decodeEquation(encoded: string): string {
+  const binary = atob(encoded);
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    // Written by the old Latin1 encoder: its bytes are the characters.
+    return binary;
+  }
+}
+
 function $convertEquationElement(
   domNode: HTMLElement,
 ): null | DOMConversionOutput {
   let equation = domNode.dataset.lexicalEquation;
   const inline = domNode.dataset.lexicalInline === "true";
-  // Decode the equation from base64
-  equation = atob(equation ?? "");
+  equation = decodeEquation(equation ?? "");
   if (equation) {
     const node = $createEquationNode(equation, inline);
     return { node };
@@ -93,8 +115,8 @@ export class EquationNode extends DecoratorNode<JSX.Element> {
 
   exportDOM(): DOMExportOutput {
     const element = document.createElement(this.__inline ? "span" : "div");
-    // Encode the equation as base64 to avoid issues with special characters
-    const equation = btoa(this.__equation);
+    // Base64 so the attribute survives any character in the equation.
+    const equation = encodeEquation(this.__equation);
     element.dataset.lexicalEquation = equation;
     element.dataset.lexicalInline = `${this.__inline}`;
     katex.render(this.__equation, element, {
