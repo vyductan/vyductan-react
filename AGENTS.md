@@ -1,40 +1,19 @@
-# Repository Overview
+# Repository Overview (`vyductan-react`)
 
-> **Agent Instruction**: Do not create or use Git worktrees. Always perform your work directly in the current workspace.
-> **Agent Instruction**: ALWAYS use `pnp*` (`pnpm`, `pnpx`) instead of `np*` (`npm`, `npx`) for package management and script execution.
-
-Monorepo for the Vyductan React project using TurboRepo, managing web and mobile applications with shared UI and API packages.
+Work directly in the current workspace (avoid Git worktrees) and use `pnpm` / `pnpm dlx` for package management and scripts.
 
 ## Navigation
 
-| Directory                                                                   | Description                           | When to read                                                              |
-| :-------------------------------------------------------------------------- | :------------------------------------ | :------------------------------------------------------------------------ |
-| [`apps/`](file:///Users/vyductan/Developer/vyductan-react/apps/AGENTS.md)   | Application source code (Web, Mobile) | Implementing features, fixing bugs in specific apps, managing deployments |
-|| [`packages/`](file:///Users/vyductan/Developer/vyductan-react/packages/AGENTS.md) | Shared packages (UI, API, Configs)    | Modifying shared components, updating API logic, changing global configs  ||
-
-| File                  | Description                | When to read                                                   |
-| :-------------------- | :------------------------- | :------------------------------------------------------------- |
-| `CHECKLIST.mdx`       | Project checklist          | Tracking detailed project status and todos                     |
-| `package.json`        | Root package configuration | Managing workspace dependencies, scripts, and project metadata |
-| `turbo.json`          | TurboRepo configuration    | Configuring build pipelines, caching, and task dependencies    |
-| `pnpm-workspace.yaml` | PNPM workspace config      | Managing monorepo workspace structure                          |
+| Document | Purpose | When to read |
+| :--- | :--- | :--- |
+| [apps/AGENTS.md](./apps/AGENTS.md) | App entrypoints (`www`, `manager`, `tauri`, `vite-app`) | Working inside an application package |
+| [@acme/AGENTS.md](./@acme/AGENTS.md) | Shared workspace packages | Adjusting shared tooling or UI packages |
+| [@acme/ui/AGENTS.md](./@acme/ui/AGENTS.md) | `@acme/ui` component library & editor pointers | Editing UI components, Lexical plugins, or tests |
+| [CODING_STANDARDS.md](./CODING_STANDARDS.md) | Review-stage judgement calls for `/code-review` | During code review (not needed upfront) |
+| [GLOSSARY.md](./GLOSSARY.md) | Canonical domain vocabulary (`Field binding`, `Presenter`, `Size tier`) | Naming props, APIs, proposals, or tests |
 
 ## Operational
 
-### Install Dependencies
-
-```bash
-pnpm install
-```
-
-### Build All
-
-```bash
-pnpm build
-```
-
-### Run Dev
-
-```bash
-pnpm dev
-```
+- Targeted UI unit tests (jsdom): `pnpm -F @acme/ui test:unit <path>`
+- Targeted UI browser tests (Chromium): `pnpm -F @acme/ui test:browser <path>`
+- Workspace checks (`package.json` owns all scripts): `pnpm lint`, `pnpm format`, `pnpm typecheck`

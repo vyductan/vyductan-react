@@ -19,6 +19,7 @@
     "build": "tsc -p tsconfig.build.json",
     "chromatic": "dotenv -e ../../.env -- chromatic --exit-zero-on-changes",
     "clean": "git clean -xdf .cache .turbo dist node_modules",
+    "clipboard:dump": "node ./scripts/dump-clipboard.mjs",
     "format": "prettier --check . --ignore-path ../../.gitignore --ignore-path ../.gitignore --ignore-path ./.prettierignore",
     "lint": "eslint --flag unstable_native_nodejs_ts_config",
     "registry:build": "cd src && pnpm dlx shadcn build ./registry.json -o ../public/registry",
