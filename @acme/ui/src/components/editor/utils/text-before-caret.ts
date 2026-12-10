@@ -2,73 +2,132 @@ import type { ElementNode, LexicalNode, PointType } from "lexical";
 import { $dfs, $findMatchingParent } from "@lexical/utils";
 import {
   $getSelection,
+  $isDecoratorNode,
   $isElementNode,
   $isLineBreakNode,
   $isRangeSelection,
   $isTextNode,
 } from "lexical";
 
+/**
+ * Position and surrounding text of a point on its visual line within a block
+ * (where a soft LineBreakNode starts a new line index).
+ */
+export interface LineContext {
+  blockKey: string;
+  lineIndex: number;
+  textBefore: string;
+  hasTextAfter: boolean;
+}
+
 const $isBlock = (node: LexicalNode): node is ElementNode =>
   $isElementNode(node) && !node.isInline();
 
-/**
- * Returns the nearest enclosing block element for `node`, or `node` itself
- * when it is already a block.
- *
- * Call inside an editor read or update.
- */
-export function $findBlockOf(node: LexicalNode): ElementNode | null {
+function $findBlockOf(node: LexicalNode): ElementNode | null {
   return $isBlock(node) ? node : $findMatchingParent(node, $isBlock);
 }
 
-function $collectSubtreeText(root: LexicalNode): string {
-  let text = "";
-  for (const { node } of $dfs(root)) {
-    if ($isLineBreakNode(node)) text += "\n";
-    else if ($isTextNode(node)) text += node.getTextContent();
-  }
-  return text;
-}
-
-function $textBeforePointOnLine(point: PointType): string | null {
+function $lineContextAtPoint(point: PointType): LineContext | null {
   const pointNode = point.getNode();
   const block = $findBlockOf(pointNode);
   if (!block) return null;
 
-  let text = "";
-  if (point.type === "element" && $isElementNode(pointNode)) {
-    if (pointNode.is(block)) {
-      for (const child of block.getChildren().slice(0, point.offset)) {
-        text += $collectSubtreeText(child);
-      }
-      return text.slice(text.lastIndexOf("\n") + 1);
+  const isElementPoint = point.type === "element" && $isElementNode(pointNode);
+  const splitChild = isElementPoint
+    ? pointNode.getChildAtIndex(point.offset)
+    : null;
+
+  let lineIndex = 0;
+  let textBefore = "";
+  let hasTextAfter = false;
+  let afterPoint = false;
+  let endOfElementDepth: number | null = null;
+
+  for (const { depth, node } of $dfs(block)) {
+    if (
+      !afterPoint &&
+      endOfElementDepth !== null &&
+      depth <= endOfElementDepth
+    ) {
+      afterPoint = true;
     }
 
-    for (const { node } of $dfs(block)) {
-      if (node.is(pointNode)) {
-        for (const child of pointNode.getChildren().slice(0, point.offset)) {
-          text += $collectSubtreeText(child);
+    if (!afterPoint) {
+      if (isElementPoint) {
+        if (splitChild !== null && node.is(splitChild)) {
+          afterPoint = true;
+        } else if (splitChild === null && node.is(pointNode)) {
+          endOfElementDepth = depth;
+          continue;
         }
+      } else if (node.is(pointNode)) {
+        if ($isTextNode(node)) {
+          const content = node.getTextContent();
+          textBefore += content.slice(0, point.offset);
+          if (point.offset < content.length) {
+            hasTextAfter = true;
+            break;
+          }
+        }
+        afterPoint = true;
+        continue;
+      }
+    }
+
+    if (afterPoint) {
+      if ($isLineBreakNode(node)) break;
+      if (
+        ($isTextNode(node) && node.getTextContentSize() > 0) ||
+        ($isDecoratorNode(node) && node.isInline())
+      ) {
+        hasTextAfter = true;
         break;
       }
-      if ($isLineBreakNode(node)) text += "\n";
-      else if ($isTextNode(node)) text += node.getTextContent();
+      continue;
     }
-    return text.slice(text.lastIndexOf("\n") + 1);
+
+    if ($isLineBreakNode(node)) {
+      lineIndex += 1;
+      textBefore = "";
+    } else if ($isTextNode(node)) {
+      textBefore += node.getTextContent();
+    }
   }
 
-  for (const { node } of $dfs(block)) {
-    if (node.is(pointNode)) {
-      if ($isTextNode(node)) {
-        text += node.getTextContent().slice(0, point.offset);
-      }
-      break;
-    }
-    if ($isLineBreakNode(node)) text += "\n";
-    else if ($isTextNode(node)) text += node.getTextContent();
-  }
+  return {
+    blockKey: block.getKey(),
+    lineIndex,
+    textBefore,
+    hasTextAfter,
+  };
+}
 
-  return text.slice(text.lastIndexOf("\n") + 1);
+/**
+ * The visual line context (block key, line index, text before, and whether
+ * inline content follows on the same line) for a collapsed range selection,
+ * or null otherwise.
+ *
+ * Call inside an editor read or update.
+ */
+export function $caretLineContext(): LineContext | null {
+  const selection = $getSelection();
+  return $isRangeSelection(selection) && selection.isCollapsed()
+    ? $lineContextAtPoint(selection.anchor)
+    : null;
+}
+
+/**
+ * The visual line context for the earlier endpoint of the current range
+ * selection (whether forward or backward), or null when there is no range
+ * selection.
+ *
+ * Call inside an editor read or update.
+ */
+export function $selectionStartLineContext(): LineContext | null {
+  const selection = $getSelection();
+  if (!$isRangeSelection(selection)) return null;
+  const start = selection.isBackward() ? selection.focus : selection.anchor;
+  return $lineContextAtPoint(start);
 }
 
 /**
@@ -83,22 +142,5 @@ function $textBeforePointOnLine(point: PointType): string | null {
  * Call inside an editor read or update.
  */
 export function $textBeforeCaretOnLine(): string | null {
-  const selection = $getSelection();
-  return $isRangeSelection(selection) && selection.isCollapsed()
-    ? $textBeforePointOnLine(selection.anchor)
-    : null;
-}
-
-/**
- * The text between the start of the line and the earlier endpoint of the
- * current range selection (whether forward or backward), or null when there is
- * no range selection.
- *
- * Call inside an editor read or update.
- */
-export function $textBeforeSelectionStartOnLine(): string | null {
-  const selection = $getSelection();
-  if (!$isRangeSelection(selection)) return null;
-  const start = selection.isBackward() ? selection.focus : selection.anchor;
-  return $textBeforePointOnLine(start);
+  return $caretLineContext()?.textBefore ?? null;
 }

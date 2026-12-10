@@ -1,14 +1,17 @@
 import type { ElementNode, LexicalEditor } from "lexical";
 import * as React from "react";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
+import { $createHeadingNode } from "@lexical/rich-text";
 import { $createTableNodeWithDimensions } from "@lexical/table";
 import { cleanup, render, waitFor } from "@testing-library/react";
 import {
+  $createLineBreakNode,
   $createParagraphNode,
   $createTextNode,
   $getRoot,
   $getSelection,
   $isRangeSelection,
+  $isTextNode,
 } from "lexical";
 import { afterEach, expect, test } from "vitest";
 import { page, userEvent } from "vitest/browser";
@@ -392,4 +395,221 @@ test("pasting '/' or '/todo' onto an empty line does not open the menu", async (
   );
   await waitBriefly();
   expect(menuIsOpen()).toBe(false);
+});
+
+async function clickAfterLeadingSlash(paragraphEl: HTMLElement) {
+  const walker = document.createTreeWalker(paragraphEl, NodeFilter.SHOW_TEXT);
+  const domText = walker.nextNode();
+  expect(domText).not.toBeNull();
+  const range = document.createRange();
+  range.setStart(domText!, 0);
+  range.setEnd(domText!, 1);
+  const slashRect = range.getBoundingClientRect();
+  const paragraphRect = paragraphEl.getBoundingClientRect();
+  await userEvent.click(paragraphEl, {
+    position: {
+      x: Math.ceil(slashRect.right - paragraphRect.left),
+      y: slashRect.top - paragraphRect.top + slashRect.height / 2,
+    },
+  });
+}
+
+test("real pointer click after '/' in existing '/no-prose' does not open the menu", async () => {
+  const live = await renderEditor();
+
+  live.update(
+    () => {
+      const text = $createTextNode("/no-prose");
+      $getRoot().clear().append($createParagraphNode().append(text));
+      text.selectEnd();
+    },
+    { discrete: true },
+  );
+
+  const paragraphEl = await waitFor(() => {
+    const node = document.querySelector<HTMLElement>(
+      '[contenteditable="true"] p',
+    );
+    expect(node?.textContent).toBe("/no-prose");
+    return node!;
+  });
+
+  await clickAfterLeadingSlash(paragraphEl);
+  await waitFor(() =>
+    expect(
+      live.getEditorState().read(() => {
+        const selection = $getSelection();
+        return $isRangeSelection(selection) && selection.isCollapsed()
+          ? selection.anchor.offset
+          : null;
+      }),
+    ).toBe(1),
+  );
+  await waitBriefly();
+
+  expect(menuIsOpen()).toBe(false);
+  expect(document.querySelector(".lexical-slash-trigger")).toBeNull();
+});
+
+test("clicking from a newly typed '/' to existing '/no-prose' on another line closes the menu", async () => {
+  const live = await renderEditor();
+
+  live.update(
+    () => {
+      const second = $createParagraphNode();
+      $getRoot()
+        .clear()
+        .append(
+          $createParagraphNode().append($createTextNode("/no-prose")),
+          second,
+        );
+      second.selectStart();
+    },
+    { discrete: true },
+  );
+
+  await userEvent.keyboard("/");
+  await waitFor(() => expect(menuIsOpen()).toBe(true));
+
+  const firstParagraphEl = document.querySelector<HTMLElement>(
+    '[contenteditable="true"] p',
+  )!;
+  await clickAfterLeadingSlash(firstParagraphEl);
+
+  await waitFor(() =>
+    expect(
+      live.getEditorState().read(() => {
+        const selection = $getSelection();
+        return $isRangeSelection(selection) && selection.isCollapsed()
+          ? `${selection.anchor.getNode().getTextContent()}@${selection.anchor.offset}`
+          : null;
+      }),
+    ).toBe("/no-prose@1"),
+  );
+  await waitFor(() => expect(menuIsOpen()).toBe(false));
+  expect(document.querySelector(".lexical-slash-trigger")).toBeNull();
+});
+
+test("backspacing to merge 'no-prose' onto an existing '/' line does not open the menu", async () => {
+  const live = await renderEditor();
+
+  live.update(
+    () => {
+      const first = $createParagraphNode().append($createTextNode("/"));
+      const secondText = $createTextNode("no-prose");
+      const second = $createParagraphNode().append(secondText);
+      $getRoot().clear().append(first, second);
+      secondText.select(0, 0);
+    },
+    { discrete: true },
+  );
+
+  await userEvent.keyboard("{Backspace}");
+  await waitFor(() =>
+    expect(live.getEditorState().read(() => $getRoot().getTextContent())).toBe(
+      "/no-prose",
+    ),
+  );
+  await waitBriefly();
+  expect(menuIsOpen()).toBe(false);
+  expect(document.querySelector(".lexical-slash-trigger")).toBeNull();
+
+  // Also when merging across a Shift+Enter soft break inside one paragraph.
+  live.update(
+    () => {
+      const first = $createTextNode("/");
+      const second = $createTextNode("no-prose");
+      const paragraph = $createParagraphNode().append(
+        first,
+        $createLineBreakNode(),
+        second,
+      );
+      $getRoot().clear().append(paragraph);
+      second.select(0, 0);
+    },
+    { discrete: true },
+  );
+
+  await userEvent.keyboard("{Backspace}");
+  await waitFor(() =>
+    expect(live.getEditorState().read(() => $getRoot().getTextContent())).toBe(
+      "/no-prose",
+    ),
+  );
+  await waitBriefly();
+  expect(menuIsOpen()).toBe(false);
+  expect(document.querySelector(".lexical-slash-trigger")).toBeNull();
+});
+
+test("block copy-paste of '/' into an empty heading does not open the menu", async () => {
+  const live = await renderEditor();
+  const root = document.querySelector<HTMLElement>('[contenteditable="true"]')!;
+
+  live.update(
+    () => {
+      const heading = $createHeadingNode("h2");
+      $getRoot().clear().append(heading);
+      heading.selectStart();
+    },
+    { discrete: true },
+  );
+
+  const clipboardData = new DataTransfer();
+  clipboardData.setData(
+    "text/html",
+    '<div data-lexical-block-copy="true"><p>/</p></div>',
+  );
+  clipboardData.setData("text/plain", "/");
+  root.dispatchEvent(
+    new ClipboardEvent("paste", {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    }),
+  );
+
+  await waitFor(() =>
+    expect(
+      document.querySelector('[contenteditable="true"] h2')?.textContent,
+    ).toBe("/"),
+  );
+  await waitBriefly();
+
+  expect(menuIsOpen()).toBe(false);
+  expect(document.querySelector(".lexical-slash-trigger")).toBeNull();
+  expect(live.getEditorState().read(() => $getRoot().getTextContent())).toBe(
+    "/",
+  );
+});
+
+test("typing plain '/' before bold text opens the menu without Filter styling between nodes", async () => {
+  const live = await renderEditor();
+
+  live.update(
+    () => {
+      const boldText = $createTextNode("foo").toggleFormat("bold");
+      $getRoot().clear().append($createParagraphNode().append(boldText));
+      // Placing selection at offset 0 leaves selection format plain, so typing "/"
+      // creates a separate plain sibling before the bold "foo" node.
+      boldText.select(0, 0);
+    },
+    { discrete: true },
+  );
+
+  await userEvent.keyboard("/");
+  await waitFor(() => expect(menuIsOpen()).toBe(true));
+  await waitFor(() =>
+    expect(
+      live.getEditorState().read(() =>
+        $getRoot()
+          .getFirstChildOrThrow<ElementNode>()
+          .getAllTextNodes()
+          .filter($isTextNode)
+          .map((node) => `${node.getTextContent()}:${node.hasFormat("bold")}`),
+      ),
+    ).toStrictEqual(["/:false", "foo:true"]),
+  );
+  await waitBriefly();
+
+  expect(document.querySelector(".lexical-slash-trigger")).toBeNull();
 });

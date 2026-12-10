@@ -31,6 +31,7 @@ import {
   COPY_COMMAND,
   CUT_COMMAND,
   PASTE_COMMAND,
+  PASTE_TAG,
 } from "lexical";
 
 const BLOCK_COPY_ATTRIBUTE = "data-lexical-block-copy";
@@ -619,93 +620,96 @@ export function BlockCopyPastePlugin(): null {
 
         event.preventDefault();
 
-        editor.update(() => {
-          const selection = $getSelection();
-          if (!$isRangeSelection(selection)) return;
+        editor.update(
+          () => {
+            const selection = $getSelection();
+            if (!$isRangeSelection(selection)) return;
 
-          const anchor = selection.anchor;
-          let currentNode: LexicalNode | null = anchor.getNode();
+            const anchor = selection.anchor;
+            let currentNode: LexicalNode | null = anchor.getNode();
 
-          // If anchor is element, looking at a specific child might be more accurate
-          if (anchor.type === "element" && $isElementNode(currentNode)) {
-            const elementNode = currentNode;
-            const child = elementNode.getChildAtIndex(anchor.offset);
-            if (child) {
-              currentNode = child;
-            }
-          }
-
-          let targetBlock: LexicalNode | null = null;
-
-          while (currentNode) {
-            if ($isListItemNode(currentNode)) {
-              targetBlock = currentNode;
-              break;
-            }
-            const parent: LexicalNode | null = currentNode.getParent();
-            if (parent?.getParent() === null) {
-              targetBlock ??= currentNode;
-              break;
-            }
-            currentNode = parent;
-          }
-
-          targetBlock ??= anchor.getNode().getTopLevelElement();
-
-          // The caret on the root itself means an empty editor, so
-          // there is no block to paste into — leave the event alone.
-          if (!targetBlock) return false;
-
-          // Non-null for the closures below, which cannot narrow a `let`.
-          const block = targetBlock;
-
-          const parser = new DOMParser();
-          const document = parser.parseFromString(html, "text/html");
-          const nodes = $generateNodesFromDOM(editor, document);
-
-          // An empty line is taken by what is pasted on it, as in Notion: a
-          // plain line's text goes into it (an empty to-do stays a to-do),
-          // any other block takes its place.
-          let lastNode: LexicalNode = block;
-          const [first] = nodes;
-          if (
-            $isElementNode(block) &&
-            block.isEmpty() &&
-            !$isListItemNode(block) &&
-            first !== undefined
-          ) {
-            if ($isParagraphNode(first) && !$isParagraphNode(block)) {
-              block.append(...first.getChildren());
-              nodes.shift();
-              if (nodes.length === 0) {
-                block.selectEnd();
-                return;
+            // If anchor is element, looking at a specific child might be more accurate
+            if (anchor.type === "element" && $isElementNode(currentNode)) {
+              const elementNode = currentNode;
+              const child = elementNode.getChildAtIndex(anchor.offset);
+              if (child) {
+                currentNode = child;
               }
-            } else {
-              block.replace(first);
-              lastNode = first;
-              nodes.shift();
             }
-          }
 
-          // Insert after current block
-          for (const node of nodes) {
-            lastNode.insertAfter(node);
-            lastNode = node;
-          }
+            let targetBlock: LexicalNode | null = null;
 
-          // Select the last pasted node
-          if (nodes.length > 0) {
-            const lastPastedNode = nodes.at(-1);
+            while (currentNode) {
+              if ($isListItemNode(currentNode)) {
+                targetBlock = currentNode;
+                break;
+              }
+              const parent: LexicalNode | null = currentNode.getParent();
+              if (parent?.getParent() === null) {
+                targetBlock ??= currentNode;
+                break;
+              }
+              currentNode = parent;
+            }
+
+            targetBlock ??= anchor.getNode().getTopLevelElement();
+
+            // The caret on the root itself means an empty editor, so
+            // there is no block to paste into — leave the event alone.
+            if (!targetBlock) return false;
+
+            // Non-null for the closures below, which cannot narrow a `let`.
+            const block = targetBlock;
+
+            const parser = new DOMParser();
+            const document = parser.parseFromString(html, "text/html");
+            const nodes = $generateNodesFromDOM(editor, document);
+
+            // An empty line is taken by what is pasted on it, as in Notion: a
+            // plain line's text goes into it (an empty to-do stays a to-do),
+            // any other block takes its place.
+            let lastNode: LexicalNode = block;
+            const [first] = nodes;
             if (
-              lastPastedNode &&
-              ($isElementNode(lastPastedNode) || $isTextNode(lastPastedNode))
+              $isElementNode(block) &&
+              block.isEmpty() &&
+              !$isListItemNode(block) &&
+              first !== undefined
             ) {
-              // We know it is ElementNode or TextNode which have select()
-              (lastPastedNode as ElementNode).select();
+              if ($isParagraphNode(first) && !$isParagraphNode(block)) {
+                block.append(...first.getChildren());
+                nodes.shift();
+                if (nodes.length === 0) {
+                  block.selectEnd();
+                  return;
+                }
+              } else {
+                block.replace(first);
+                lastNode = first;
+                nodes.shift();
+              }
             }
-          }
-        });
+
+            // Insert after current block
+            for (const node of nodes) {
+              lastNode.insertAfter(node);
+              lastNode = node;
+            }
+
+            // Select the last pasted node
+            if (nodes.length > 0) {
+              const lastPastedNode = nodes.at(-1);
+              if (
+                lastPastedNode &&
+                ($isElementNode(lastPastedNode) || $isTextNode(lastPastedNode))
+              ) {
+                // We know it is ElementNode or TextNode which have select()
+                (lastPastedNode as ElementNode).select();
+              }
+            }
+          },
+          { tag: PASTE_TAG },
+        );
 
         return true;
       },

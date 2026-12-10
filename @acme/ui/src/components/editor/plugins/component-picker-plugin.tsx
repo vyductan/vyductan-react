@@ -73,6 +73,7 @@ import {
   CommandRoot,
 } from "@acme/ui/components/command";
 
+import type { LineContext } from "../utils/text-before-caret";
 import { useComponentPickerContext } from "../context/component-picker-context";
 import { useEditorModal } from "../editor-hooks/use-modal";
 import { $insertCallout } from "../nodes/callout-node";
@@ -90,9 +91,8 @@ import { INSERT_TOC_COMMAND } from "../plugins/toc-plugin";
 import { InsertVideoDialog } from "../plugins/video-plugin";
 import { $setBlocksTypeLiftingChildren } from "../utils/set-blocks-type-lifting-children";
 import {
-  $findBlockOf,
-  $textBeforeCaretOnLine,
-  $textBeforeSelectionStartOnLine,
+  $caretLineContext,
+  $selectionStartLineContext,
 } from "../utils/text-before-caret";
 import { LexicalTypeaheadMenuPlugin } from "./default/lexical-typeahead-menu-plugin";
 
@@ -463,12 +463,17 @@ function $isDisallowedSlashContext(anchorNode: LexicalNode): boolean {
   );
 }
 
+interface SlashSessionAnchor {
+  blockKey: string;
+  lineIndex: number;
+}
+
 export function ComponentPickerMenuPlugin(): JSX.Element {
   const [editor] = useLexicalComposerContext();
   const [modal, showModal] = useEditorModal();
   const [queryString, setQueryString] = useState<string | null>(null);
   const [, setIsComponentPickerOpen] = useComponentPickerContext();
-  const isSlashSessionActiveReference = useRef(false);
+  const slashSessionReference = useRef<SlashSessionAnchor | null>(null);
 
   const checkForSlashMatch = useBasicTypeaheadTriggerMatch("/", {
     minLength: 0,
@@ -485,10 +490,10 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
     const unregister = editor.registerMutationListener(
       TextNode,
       (mutations, { prevEditorState, updateTags }) => {
-        if (isSlashSessionActiveReference.current) return;
+        if (slashSessionReference.current !== null) return;
         if (NON_TYPING_UPDATE_TAGS.some((tag) => updateTags.has(tag))) return;
 
-        let currentBlockKey: string | null = null;
+        let currentContext: LineContext | null = null;
         let isFreshSingleSlashTextNode = false;
 
         editor.getEditorState().read(() => {
@@ -507,33 +512,39 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
           if (mutation !== "created" && mutation !== "updated") {
             return;
           }
-          if ($textBeforeCaretOnLine()?.trimStart() !== "/") {
+          const context = $caretLineContext();
+          if (context?.textBefore.trimStart() !== "/") {
             return;
           }
-          currentBlockKey = $findBlockOf(anchorNode)?.getKey() ?? null;
+          currentContext = context;
           isFreshSingleSlashTextNode =
             mutation === "created" &&
             anchorNode.getTextContent().trimStart() === "/";
         });
 
-        if (!currentBlockKey) return;
-        const blockKey: string = currentBlockKey;
+        if (!currentContext) return;
+        const nextContext: LineContext = currentContext;
 
         let shouldArm = false;
         prevEditorState.read(() => {
-          const previousBlock = $getNodeByKey(blockKey);
+          const previousBlock = $getNodeByKey(nextContext.blockKey);
           if (previousBlock === null) {
             shouldArm = isFreshSingleSlashTextNode;
             return;
           }
-          const previousBeforeSelection = $textBeforeSelectionStartOnLine();
+          const previousContext = $selectionStartLineContext();
           shouldArm =
-            previousBeforeSelection !== null &&
-            previousBeforeSelection.trimStart() === "";
+            previousContext !== null &&
+            previousContext.blockKey === nextContext.blockKey &&
+            previousContext.lineIndex === nextContext.lineIndex &&
+            previousContext.textBefore.trimStart() === "";
         });
 
         if (shouldArm) {
-          isSlashSessionActiveReference.current = true;
+          slashSessionReference.current = {
+            blockKey: nextContext.blockKey,
+            lineIndex: nextContext.lineIndex,
+          };
         }
       },
       { skipInitialization: true },
@@ -541,7 +552,7 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
 
     return () => {
       unregister();
-      isSlashSessionActiveReference.current = false;
+      slashSessionReference.current = null;
     };
   }, [editor]);
 
@@ -552,7 +563,8 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
    */
   const checkForTriggerMatch = useCallback(
     (text: string, editor: LexicalEditor) => {
-      if (!isSlashSessionActiveReference.current) return null;
+      const session = slashSessionReference.current;
+      if (session === null) return null;
       const selection = $getSelection();
       if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
         return null;
@@ -562,8 +574,11 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
       }
       const match = checkForSlashMatch(text, editor);
       if (match === null) return null;
-      const beforeCaret = $textBeforeCaretOnLine();
-      return beforeCaret?.trimStart() === match.replaceableString
+      const context = $caretLineContext();
+      return context !== null &&
+        context.blockKey === session.blockKey &&
+        context.lineIndex === session.lineIndex &&
+        context.textBefore.trimStart() === match.replaceableString
         ? match
         : null;
     },
@@ -640,7 +655,7 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
     (query: string | null) => {
       const isOpen = query !== null;
       if (!isOpen) {
-        isSlashSessionActiveReference.current = false;
+        slashSessionReference.current = null;
       }
       setQueryString(query);
       setIsMenuOpen(isOpen);
@@ -656,13 +671,8 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
   );
 
   const handleMenuClose = useCallback(() => {
-    isSlashSessionActiveReference.current = false;
-    setQueryString(null);
-    setIsMenuOpen(false);
-    queryStringReference.current = null;
-    isMenuOpenReference.current = false;
-    setIsComponentPickerOpen(false);
-  }, [setIsComponentPickerOpen]);
+    handleQueryChange(null);
+  }, [handleQueryChange]);
 
   const styledElementReference = useRef<HTMLElement | null>(null);
   const styledKeyReference = useRef<string | null>(null);
@@ -748,6 +758,10 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
       editorState.read(() => {
         const selection = $getSelection();
         if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+          return;
+        }
+        const context = $caretLineContext();
+        if (context === null || context.hasTextAfter) {
           return;
         }
 
