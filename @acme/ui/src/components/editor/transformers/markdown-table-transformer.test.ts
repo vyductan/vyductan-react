@@ -200,6 +200,31 @@ test("a list item's bullet taken off in a cell stays off across a save", () => {
   expect(lexicalContentToMarkdown(markdownToLexicalContent(once))).toBe(once);
 });
 
+test("reads ◦ and ▪ nested bullets in a cell as nested bullet lists and round-trips", () => {
+  const once = lexicalContentToMarkdown(
+    markdownToLexicalContent(
+      table("• parent<br>    ◦ child<br>        ▪ grandchild"),
+    ),
+  );
+  expect(once).toContain(
+    "| x | • parent<br>&nbsp;&nbsp;• child<br>&nbsp;&nbsp;&nbsp;&nbsp;• grandchild |",
+  );
+
+  const root = markdownToLexicalContent(once).root as JsonNode;
+  const cell = root.children?.find((node) => node.type === "table")
+    ?.children?.[1]?.children?.[1];
+  const [list] = cell?.children ?? [];
+  expect(list?.children?.map((item) => textOf(item))).toStrictEqual([
+    "parent",
+    "childgrandchild",
+  ]);
+  // Nested ul for child, and grandchild nested inside child's list
+  const childList = list?.children?.[1]?.children?.[0];
+  expect(childList?.type).toBe("list");
+  expect(childList?.children?.[1]?.children?.[0]?.type).toBe("list");
+  expect(lexicalContentToMarkdown(markdownToLexicalContent(once))).toBe(once);
+});
+
 /**
  * As in Notion: in a cell, a line without a bullet below a list is words at
  * the cell's margin, lined up with the line above the list. It was read into
@@ -218,4 +243,56 @@ test("a line with no bullet below a list in a cell is text at the margin", () =>
     "list:Operator confirm booking",
     "paragraph:Nên gọi→ Direct",
   ]);
+});
+
+test("keeps an indented continuation line under a cell bullet nested across save and reload", () => {
+  const once = lexicalContentToMarkdown(
+    markdownToLexicalContent(
+      table("• Endpoint:<br>  https://example.com/webhook<br>• Reuse"),
+    ),
+  );
+  expect(once).toContain(
+    "| x | • Endpoint:<br>&nbsp;&nbsp;https://example.com/webhook<br>• Reuse |",
+  );
+
+  const blocks = cellBlocks(once, 1, 1);
+  expect(blocks).toHaveLength(1);
+  expect(blocks[0]?.type).toBe("list");
+  expect(lexicalContentToMarkdown(markdownToLexicalContent(once))).toBe(once);
+});
+
+test("groups multiple consecutive indented continuation lines in one nested list", () => {
+  const once = lexicalContentToMarkdown(
+    markdownToLexicalContent(
+      table("• Endpoint:<br>  line one<br>  line two<br>• Reuse"),
+    ),
+  );
+  expect(once).toContain(
+    "| x | • Endpoint:<br>&nbsp;&nbsp;line one<br>&nbsp;&nbsp;line two<br>• Reuse |",
+  );
+
+  const root = markdownToLexicalContent(once).root as JsonNode;
+  const cell = root.children?.find((node) => node.type === "table")
+    ?.children?.[1]?.children?.[1];
+  expect(cell?.children).toHaveLength(1);
+  const outerList = cell?.children?.[0];
+  // Endpoint:, wrapper holding nested list of [line one, line two], Reuse
+  expect(outerList?.children).toHaveLength(3);
+  const nestedList = outerList?.children?.[1]?.children?.[0];
+  expect(nestedList?.type).toBe("list");
+  expect(nestedList?.children?.map((item) => textOf(item))).toStrictEqual([
+    "line one",
+    "line two",
+  ]);
+  expect(lexicalContentToMarkdown(markdownToLexicalContent(once))).toBe(once);
+});
+
+test("keeps a depth-1 unmarked note below a depth-1 bullet at depth 1", () => {
+  const once = lexicalContentToMarkdown(
+    markdownToLexicalContent(
+      table("• a<br>&nbsp;&nbsp;• b<br>&nbsp;&nbsp;note"),
+    ),
+  );
+  expect(once).toContain("| x | • a<br>&nbsp;&nbsp;• b<br>&nbsp;&nbsp;note |");
+  expect(lexicalContentToMarkdown(markdownToLexicalContent(once))).toBe(once);
 });

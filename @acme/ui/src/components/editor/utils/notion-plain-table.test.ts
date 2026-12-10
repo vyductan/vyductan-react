@@ -51,7 +51,116 @@ describe("notionPlainTables", () => {
   });
 
   test("only rows over several lines are ones Notion's HTML split", () => {
-    expect(hasSplitRows(notionPlainTables(COPY))).toBe(true);
-    expect(hasSplitRows(notionPlainTables("| a | b |\n| c | d |"))).toBe(false);
+    expect(hasSplitRows(notionPlainTables(COPY)[0]!)).toBe(true);
+    expect(hasSplitRows(notionPlainTables("| a | b |\n| c | d |")[0]!)).toBe(
+      false,
+    );
+  });
+
+  test("preserves relative indent for nested Notion cell bullets", () => {
+    const markdown = [
+      "| Step | Do |",
+      "| --- | --- |",
+      "| 1 | Top line",
+      "  • parent",
+      "      ◦ child",
+      "          ▪ grandchild |",
+    ].join("\n");
+
+    const [table] = notionPlainTables(markdown);
+    expect(table![1]!.cells[1]).toBe(
+      "Top line<br>• parent<br>    ◦ child<br>        ▪ grandchild",
+    );
+  });
+
+  test("preserves relative indent for a continuation line under a bullet", () => {
+    const markdown = [
+      "| Step | Do |",
+      "| --- | --- |",
+      "| 4 | **Webhook:**",
+      "  • Endpoint:",
+      "    https://example.com/webhook",
+      "  • Reuse if present |",
+    ].join("\n");
+
+    const [table] = notionPlainTables(markdown);
+    expect(table![1]!.cells[1]).toBe(
+      "**Webhook:**<br>• Endpoint:<br>  https://example.com/webhook<br>• Reuse if present",
+    );
+  });
+
+  test("preserves relative indent when line 0 of a cell starts with a bullet", () => {
+    const markdown = [
+      "| A | B |",
+      "| --- | --- |",
+      "|   • a",
+      "      ◦ b | x |",
+    ].join("\n");
+
+    const [table] = notionPlainTables(markdown);
+    expect(table![1]!.cells).toStrictEqual(["• a<br>    ◦ b", "x"]);
+  });
+
+  test("counts only non-empty lines in row.lines when a cell has a blank line", () => {
+    const markdown = ["| 1 | a", "", "b | c |"].join("\n");
+    const [table] = notionPlainTables(markdown);
+    expect(table![0]).toStrictEqual({
+      cells: ["1", "a<br>b", "c"],
+      lines: 2,
+    });
+  });
+
+  test("does not close a row on an escaped trailing pipe", () => {
+    const markdown = ["| a | first \\|", "second |"].join("\n");
+    const [table] = notionPlainTables(markdown);
+    expect(table![0]).toStrictEqual({
+      cells: ["a", "first \\|<br>second"],
+      lines: 2,
+    });
+  });
+
+  test("ignores pipe tables inside fenced code blocks", () => {
+    const markdown = [
+      "```markdown",
+      "| a | b |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+      "```",
+      "",
+      "| c | d |",
+    ].join("\n");
+
+    const tables = notionPlainTables(markdown);
+    expect(tables).toHaveLength(1);
+    expect(tables[0]![0]!.cells).toStrictEqual(["c", "d"]);
+  });
+
+  test("single-line triple-backtick inline code does not suppress subsequent tables", () => {
+    const markdown = [
+      "```code```",
+      "",
+      "| a | b |",
+      "| --- | --- |",
+      "| 1 | 2 |",
+    ].join("\n");
+    const tables = notionPlainTables(markdown);
+    expect(tables).toHaveLength(1);
+    expect(tables[0]![1]!.cells).toStrictEqual(["1", "2"]);
+  });
+
+  test("a 4-backtick fence ignores inner 3-backtick lines and parses later tables", () => {
+    const markdown = [
+      "````markdown",
+      "```",
+      "| ignored | table |",
+      "```",
+      "````",
+      "",
+      "| real | cell |",
+    ].join("\n");
+
+    const tables = notionPlainTables(markdown);
+    expect(tables).toHaveLength(1);
+    expect(tables[0]![0]!.cells).toStrictEqual(["real", "cell"]);
   });
 });

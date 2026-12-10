@@ -1,7 +1,12 @@
-import type { ListItemNode } from "@lexical/list";
+import type { ListItemNode, ListNode } from "@lexical/list";
 import type { ElementTransformer } from "@lexical/markdown";
 import type { LexicalNode } from "lexical";
-import { $createListItemNode, $isListItemNode } from "@lexical/list";
+import {
+  $createListItemNode,
+  $createListNode,
+  $isListItemNode,
+  $isListNode,
+} from "@lexical/list";
 import {
   $convertFromMarkdownString,
   $convertToMarkdownString,
@@ -29,6 +34,7 @@ import {
 } from "lexical";
 
 import { unmarkedState } from "../utils/list-marker";
+import { CELL_BULLET_CHARS } from "../utils/notion-plain-table";
 import {
   $exportNfmTable,
   nfmTableState,
@@ -192,7 +198,7 @@ const CELL_LINE_BREAK = /<br\s*\/?>|\\n/gi;
 const UNESCAPED_PIPE = /(?<!\\)\|/g;
 // `- [ ] x` is a check item, not a bullet: keep its `-`.
 const CELL_BULLET_EXPORT = /^(\s*)[-*+] (?!\[[ x]\] )/i;
-const CELL_BULLET_IMPORT = /^(\s*)• ?/;
+const CELL_BULLET_IMPORT = new RegExp(`^(\\s*)[${CELL_BULLET_CHARS}] ?`);
 /*
  * A nested item's indent is written as `&nbsp;&nbsp;` a level. A tab or
  * spaces there did not last: Prettier, formatting on save, folds the
@@ -261,34 +267,94 @@ const atMarginBelowList = () => {
   };
 };
 
+function $listItemDepth(item: ListItemNode): number {
+  let depth = -1;
+  let current: LexicalNode | null = item.getParent();
+  while (current) {
+    if ($isListNode(current)) depth++;
+    current = current.getParent();
+  }
+  return Math.max(0, depth);
+}
+
 /**
  * An indented line with no bullet under an item in a cell is an item whose bullet
  * was taken off, as it was written. Markdown reads it into the item above,
  * after a line break: it comes out again as a line of its own, unmarked.
+ * A continuation indented past that item stays nested under it instead of
+ * snapping back to the parent's margin and splitting the list on reload.
  */
 function $unmarkLinesUnderItems(cell: TableCellNode) {
-  for (const { node } of $dfs(cell)) {
-    if (!$isListItemNode(node)) continue;
-    let item: ListItemNode = node;
+  const items = $dfs(cell)
+    .map(({ node }) => node)
+    .filter(
+      (node): node is ListItemNode =>
+        $isListItemNode(node) && node.getChildren().some($isLineBreakNode),
+    );
+
+  for (const node of items) {
+    const segments: LexicalNode[][] = [];
+    let current: LexicalNode[] | null = null;
     for (const child of node.getChildren()) {
-      if (!$isLineBreakNode(child)) {
-        if (!item.is(node)) item.append(child);
-        continue;
+      if ($isLineBreakNode(child)) {
+        child.remove();
+        current = [];
+        segments.push(current);
+      } else if (current) {
+        current.push(child);
       }
-      child.remove();
+    }
+    if (segments.length === 0) continue;
+
+    const baseDepth = $listItemDepth(node);
+    const parent = node.getParent();
+    const listType = $isListNode(parent) ? parent.getListType() : "bullet";
+    let anchor: ListItemNode = node;
+    let nestedAtDepth: { depth: number; list: ListNode } | null = null;
+
+    for (const segment of segments) {
       const line = $createListItemNode();
       $setState(line, unmarkedState, true);
-      item.insertAfter(line);
-      item = line;
-    }
-    if (item.is(node)) continue;
-    // Its depth was written before it as tabs; the item above holds it.
-    for (const lead of item.getChildren()) {
-      if ($isTabNode(lead)) lead.remove();
-      else if ($isTextNode(lead)) {
-        lead.setTextContent(lead.getTextContent().trimStart());
-        break;
-      } else break;
+      line.append(...segment);
+
+      let tabs = 0;
+      let spaces = 0;
+      for (const lead of line.getChildren()) {
+        if ($isTabNode(lead)) {
+          tabs++;
+          lead.remove();
+        } else if ($isTextNode(lead)) {
+          const text = lead.getTextContent();
+          const trimmed = text.trimStart();
+          spaces = text.length - trimmed.length;
+          if (trimmed.length === 0) lead.remove();
+          else if (spaces > 0) lead.setTextContent(trimmed);
+          break;
+        } else {
+          break;
+        }
+      }
+
+      const targetDepth =
+        tabs > 0 ? tabs : spaces > 0 ? baseDepth + 1 : baseDepth;
+      if (targetDepth <= baseDepth) {
+        nestedAtDepth = null;
+        anchor.insertAfter(line);
+        anchor = line;
+      } else if (nestedAtDepth && nestedAtDepth.depth === targetDepth) {
+        nestedAtDepth.list.append(line);
+      } else {
+        const innerList = $createListNode(listType).append(line);
+        let holder: ListItemNode | null = null;
+        let wrapped: ListNode = innerList;
+        for (let level = targetDepth - baseDepth; level > 0; level--) {
+          holder = $createListItemNode().append(wrapped);
+          if (level > 1) wrapped = $createListNode(listType).append(holder);
+        }
+        anchor.insertAfter(holder!);
+        anchor = holder!;
+        nestedAtDepth = { depth: targetDepth, list: innerList };
+      }
     }
   }
 }

@@ -1,7 +1,7 @@
 "use client";
 
 import type { TableNode } from "@lexical/table";
-import type { LexicalNode } from "lexical";
+import type { ElementNode, LexicalNode } from "lexical";
 import { useEffect } from "react";
 import { $isLinkNode } from "@lexical/link";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
@@ -13,6 +13,7 @@ import {
 } from "@lexical/table";
 import { $dfs, mergeRegister } from "@lexical/utils";
 import {
+  $isElementNode,
   $isRangeSelection,
   $setSelection,
   COMMAND_PRIORITY_CRITICAL,
@@ -23,7 +24,12 @@ import {
 
 import type { PlainTableRow } from "../utils/notion-plain-table";
 import { $createTableCell } from "../transformers/markdown-table-transformer";
-import { hasSplitRows, notionPlainTables } from "../utils/notion-plain-table";
+import { $convertNotionChecklists } from "../utils/notion-paste-checklists";
+import {
+  endsWithRowPipe,
+  hasSplitRows,
+  notionPlainTables,
+} from "../utils/notion-plain-table";
 
 /** Notion signs its HTML copy with this comment. */
 const NOTION_HTML_MARK = "<!-- notionvc:";
@@ -31,15 +37,15 @@ const NOTION_HTML_MARK = "<!-- notionvc:";
 /**
  * Mends what Notion's HTML copy breaks, from its plain-text copy:
  *
- * - A cell of several lines came as a row for each line, the bullets of a
- *   cell's list rows of their own. The plain text keeps each cell whole, so
- *   the table's rows are made again from it: lines in a cell, `•` lines a
- *   list in it, as a cell is read from markdown here.
+ * - A cell of several lines came as a row for each line (or truncated
+ *   mid-table into `<pre><code>` and `<p>` when nested bullets indented 4+
+ *   spaces). The plain text keeps each cell whole, so the table's rows — and
+ *   any spilled siblings whose non-empty lines complete the table — are remade
+ *   from it.
+ * - Notion puts to-dos on the HTML clipboard as `<ul><li>[ ]  ...</li></ul>`,
+ *   which are converted to CheckBlockNodes.
  * - A file name (`MEMORY.md`) came linked to `http://MEMORY.md`: Notion took
  *   it for a site. Where the plain text has no such address, it is words.
- *
- * Only when each table's rows add up to the lines of the plain one: anything
- * else is a table this does not know, and is left as Notion gave it.
  */
 export function NotionTablePastePlugin(): null {
   const [editor] = useLexicalComposerContext();
@@ -94,6 +100,7 @@ export function NotionTablePastePlugin(): null {
             selection.focus.set(...at.focus);
             $setSelection(selection);
           }
+          $convertNotionChecklists(nodes);
           $unlinkFileNames(nodes, plain);
           // Only mended: the paste goes on as usual.
           return false;
@@ -110,18 +117,102 @@ function $descendants(nodes: LexicalNode[]): LexicalNode[] {
   return nodes.flatMap((node) => $dfs(node).map(({ node: inner }) => inner));
 }
 
+function $mendTableNode(
+  table: TableNode,
+  rows: PlainTableRow[] | undefined,
+  siblingsAfter: LexicalNode[],
+  removeSpilled: (spilled: LexicalNode[]) => void,
+): boolean {
+  if (!rows || !hasSplitRows(rows)) return false;
+  const spilled = $findSpilledSiblings(table, siblingsAfter, rows);
+  if (!spilled) return false;
+  $remakeRows(table, rows);
+  if (spilled.length > 0) removeSpilled(spilled);
+  return true;
+}
+
+function $mendTablesInElement(
+  parent: ElementNode,
+  nextTableRows: () => PlainTableRow[] | undefined,
+) {
+  let child = parent.getFirstChild();
+  while (child) {
+    if ($isTableNode(child)) {
+      let next = child.getNextSibling();
+      $mendTableNode(
+        child,
+        nextTableRows(),
+        child.getNextSiblings(),
+        (spilled) => {
+          next = spilled.at(-1)!.getNextSibling();
+          for (const node of spilled) node.remove();
+        },
+      );
+      child = next;
+      continue;
+    }
+    if ($isElementNode(child)) {
+      $mendTablesInElement(child, nextTableRows);
+    }
+    child = child.getNextSibling();
+  }
+}
+
 function $mendTables(nodes: LexicalNode[], tables: PlainTableRow[][]) {
-  if (!hasSplitRows(tables)) return;
-  const pasted = $descendants(nodes).filter($isTableNode);
-  pasted.forEach((table, index) => {
-    const rows = tables[index];
-    if (rows) $remakeRows(table, rows);
-  });
+  if (tables.length === 0) return;
+  let tableIndex = 0;
+  const nextTableRows = () => tables[tableIndex++];
+
+  for (let i = 0; i < nodes.length; i++) {
+    const node = nodes[i]!;
+    if ($isTableNode(node)) {
+      $mendTableNode(node, nextTableRows(), nodes.slice(i + 1), (spilled) => {
+        nodes.splice(i + 1, spilled.length);
+      });
+    } else if ($isElementNode(node)) {
+      $mendTablesInElement(node, nextTableRows);
+    }
+  }
+}
+
+const $nonEmptyLineCount = (node: LexicalNode): number =>
+  $isTableNode(node)
+    ? node.getChildrenSize()
+    : node
+        .getTextContent()
+        .split("\n")
+        .filter((line) => line.trim() !== "").length;
+
+function $findSpilledSiblings(
+  table: TableNode,
+  siblingsAfter: LexicalNode[],
+  rows: PlainTableRow[],
+): LexicalNode[] | null {
+  const expectedLines = rows.reduce((sum, row) => sum + row.lines, 0);
+  const tableRows = table.getChildrenSize();
+  if (tableRows === expectedLines) return [];
+  if (tableRows > expectedLines) return null;
+
+  let lines = tableRows;
+  const spilled: LexicalNode[] = [];
+  let lastNonEmpty: LexicalNode | undefined;
+  for (const sibling of siblingsAfter) {
+    const count = $nonEmptyLineCount(sibling);
+    spilled.push(sibling);
+    if (count > 0) {
+      lastNonEmpty = sibling;
+      lines += count;
+    }
+    if (lines >= expectedLines) break;
+  }
+  if (lines !== expectedLines) return null;
+  if (!lastNonEmpty || !endsWithRowPipe(lastNonEmpty.getTextContent())) {
+    return null;
+  }
+  return spilled;
 }
 
 function $remakeRows(table: TableNode, rows: PlainTableRow[]) {
-  const lines = rows.reduce((sum, row) => sum + row.lines, 0);
-  if (table.getChildrenSize() !== lines) return;
   const columns = Math.max(...rows.map((row) => row.cells.length));
   // The header row keeps its header cells.
   const firstRow = table.getFirstChild();
