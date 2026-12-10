@@ -11,6 +11,7 @@ import {
   $setSelection,
   COMMAND_PRIORITY_LOW,
   PASTE_COMMAND,
+  PASTE_TAG,
 } from "lexical";
 
 import { MARKDOWN_DOCUMENT_TRANSFORMERS } from "../transformers/markdown-transformers";
@@ -247,53 +248,56 @@ export function MarkdownPastePlugin(): null {
         }
 
         // Convert markdown to Lexical format and insert at cursor
-        editor.update(() => {
-          const currentSelection = $getSelection();
-          if (!$isRangeSelection(currentSelection)) {
-            return;
-          }
-
-          // Delete selected content if any
-          if (!currentSelection.isCollapsed()) {
-            currentSelection.removeText();
-          }
-
-          // Where the caret is, which is where this paste belongs. Importing
-          // markdown moves it: it used to run into a scratch paragraph
-          // appended to the root, and `$convertFromMarkdownString` ends with
-          // `selectStart()` on the node it is handed — so the caret followed
-          // that node to the bottom of the document and the paste landed
-          // there. Generating the nodes instead leaves the document alone but
-          // still parks the caret in the importer's own container, which has
-          // no parent; inserting from there throws. So hold on to the caret
-          // and put it back.
-          const target = currentSelection.clone();
-          const children = $generateNodesFromMarkdownString(
-            normalizedText,
-            MARKDOWN_DOCUMENT_TRANSFORMERS,
-          );
-
-          // The importer builds nested lists the way Lexical keeps them: in a
-          // list item of their own, after the item they belong under. They
-          // used to be folded into that item here, which Lexical then took
-          // for a wrapper — and hid its marker, so "1." vanished.
-
-          if (children.length > 0) {
-            // Two things have to hold before inserting, and each has been seen
-            // to fail on its own: the nodes belong to no one, and the caret is
-            // the person's. The importer's container is not in the document and
-            // has no parent, so anything that walks up from a node still inside
-            // it, or from a caret still inside it, throws
-            // "Expected node N to have a parent" and leaves the paste half
-            // applied.
-            for (const child of children) {
-              $removeFromParent(child);
+        editor.update(
+          () => {
+            const currentSelection = $getSelection();
+            if (!$isRangeSelection(currentSelection)) {
+              return;
             }
 
-            $setSelection(target);
-            $insertNodes(children);
-          }
-        });
+            // Delete selected content if any
+            if (!currentSelection.isCollapsed()) {
+              currentSelection.removeText();
+            }
+
+            // Where the caret is, which is where this paste belongs. Importing
+            // markdown moves it: it used to run into a scratch paragraph
+            // appended to the root, and `$convertFromMarkdownString` ends with
+            // `selectStart()` on the node it is handed — so the caret followed
+            // that node to the bottom of the document and the paste landed
+            // there. Generating the nodes instead leaves the document alone but
+            // still parks the caret in the importer's own container, which has
+            // no parent; inserting from there throws. So hold on to the caret
+            // and put it back.
+            const target = currentSelection.clone();
+            const children = $generateNodesFromMarkdownString(
+              normalizedText,
+              MARKDOWN_DOCUMENT_TRANSFORMERS,
+            );
+
+            // The importer builds nested lists the way Lexical keeps them: in a
+            // list item of their own, after the item they belong under. They
+            // used to be folded into that item here, which Lexical then took
+            // for a wrapper — and hid its marker, so "1." vanished.
+
+            if (children.length > 0) {
+              // Two things have to hold before inserting, and each has been seen
+              // to fail on its own: the nodes belong to no one, and the caret is
+              // the person's. The importer's container is not in the document and
+              // has no parent, so anything that walks up from a node still inside
+              // it, or from a caret still inside it, throws
+              // "Expected node N to have a parent" and leaves the paste half
+              // applied.
+              for (const child of children) {
+                $removeFromParent(child);
+              }
+
+              $setSelection(target);
+              $insertNodes(children);
+            }
+          },
+          { tag: PASTE_TAG },
+        );
 
         // Prevent default paste behavior
         event.preventDefault();

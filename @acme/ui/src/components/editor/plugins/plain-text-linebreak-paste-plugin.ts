@@ -6,6 +6,7 @@ import {
   $isRangeSelection,
   COMMAND_PRIORITY_HIGH,
   PASTE_COMMAND,
+  PASTE_TAG,
 } from "lexical";
 
 import {
@@ -115,12 +116,15 @@ export function PlainTextLinebreakPastePlugin(): null {
 
         event.preventDefault();
 
-        editor.update(() => {
-          const currentSelection = $getSelection();
-          if ($isRangeSelection(currentSelection)) {
-            $insertPlainText(currentSelection, text);
-          }
-        });
+        editor.update(
+          () => {
+            const currentSelection = $getSelection();
+            if ($isRangeSelection(currentSelection)) {
+              $insertPlainText(currentSelection, text);
+            }
+          },
+          { tag: PASTE_TAG },
+        );
 
         return true;
       },

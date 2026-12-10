@@ -5,7 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  *
  */
-import type { EditorState, LexicalEditor, TextNode } from "lexical";
+import type { EditorState, LexicalEditor, LexicalNode } from "lexical";
 import type { JSX } from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { $createCodeNode } from "@lexical/code";
@@ -22,13 +22,20 @@ import {
   useBasicTypeaheadTriggerMatch,
 } from "@lexical/react/LexicalTypeaheadMenuPlugin";
 import { $createHeadingNode, $createQuoteNode } from "@lexical/rich-text";
-import { INSERT_TABLE_COMMAND } from "@lexical/table";
+import { $isTableCellNode, INSERT_TABLE_COMMAND } from "@lexical/table";
+import { $findMatchingParent } from "@lexical/utils";
 import {
   $createParagraphNode,
+  $getNodeByKey,
   $getSelection,
   $isRangeSelection,
   $isTextNode,
+  COLLABORATION_TAG,
   FORMAT_ELEMENT_COMMAND,
+  HISTORIC_TAG,
+  HISTORY_MERGE_TAG,
+  PASTE_TAG,
+  TextNode,
 } from "lexical";
 import {
   AlignCenterIcon,
@@ -82,7 +89,11 @@ import { insertDefaultTable } from "../plugins/table-plugin";
 import { INSERT_TOC_COMMAND } from "../plugins/toc-plugin";
 import { InsertVideoDialog } from "../plugins/video-plugin";
 import { $setBlocksTypeLiftingChildren } from "../utils/set-blocks-type-lifting-children";
-import { $textBeforeCaretOnLine } from "../utils/text-before-caret";
+import {
+  $findBlockOf,
+  $textBeforeCaretOnLine,
+  $textBeforeSelectionStartOnLine,
+} from "../utils/text-before-caret";
 import { LexicalTypeaheadMenuPlugin } from "./default/lexical-typeahead-menu-plugin";
 
 // const LexicalTypeaheadMenuPlugin = dynamic(
@@ -438,15 +449,101 @@ const CATEGORY_LABELS: Record<OptionCategory, string> = {
   advanced: "Advanced",
 };
 
+const NON_TYPING_UPDATE_TAGS = [
+  COLLABORATION_TAG,
+  HISTORIC_TAG,
+  HISTORY_MERGE_TAG,
+  PASTE_TAG,
+] as const;
+
+function $isDisallowedSlashContext(anchorNode: LexicalNode): boolean {
+  return (
+    ($isTextNode(anchorNode) && anchorNode.hasFormat("code")) ||
+    $findMatchingParent(anchorNode, $isTableCellNode) !== null
+  );
+}
+
 export function ComponentPickerMenuPlugin(): JSX.Element {
   const [editor] = useLexicalComposerContext();
   const [modal, showModal] = useEditorModal();
   const [queryString, setQueryString] = useState<string | null>(null);
   const [, setIsComponentPickerOpen] = useComponentPickerContext();
+  const isSlashSessionActiveReference = useRef(false);
 
   const checkForSlashMatch = useBasicTypeaheadTriggerMatch("/", {
     minLength: 0,
   });
+
+  /*
+   * Arm the slash session only when an edit inserts "/" at the start of a
+   * line in an allowed context. Using a mutation listener ensures this runs
+   * before LexicalTypeaheadMenuPlugin's update listener regardless of React
+   * effect mount order, and never runs on selection-only updates (clicks,
+   * arrow movement, or focus changes).
+   */
+  useEffect(() => {
+    const unregister = editor.registerMutationListener(
+      TextNode,
+      (mutations, { prevEditorState, updateTags }) => {
+        if (isSlashSessionActiveReference.current) return;
+        if (NON_TYPING_UPDATE_TAGS.some((tag) => updateTags.has(tag))) return;
+
+        let currentBlockKey: string | null = null;
+        let isFreshSingleSlashTextNode = false;
+
+        editor.getEditorState().read(() => {
+          const selection = $getSelection();
+          if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+            return;
+          }
+          const anchorNode = selection.anchor.getNode();
+          if (!$isTextNode(anchorNode) || !anchorNode.isSimpleText()) {
+            return;
+          }
+          if ($isDisallowedSlashContext(anchorNode)) {
+            return;
+          }
+          const mutation = mutations.get(anchorNode.getKey());
+          if (mutation !== "created" && mutation !== "updated") {
+            return;
+          }
+          if ($textBeforeCaretOnLine()?.trimStart() !== "/") {
+            return;
+          }
+          currentBlockKey = $findBlockOf(anchorNode)?.getKey() ?? null;
+          isFreshSingleSlashTextNode =
+            mutation === "created" &&
+            anchorNode.getTextContent().trimStart() === "/";
+        });
+
+        if (!currentBlockKey) return;
+        const blockKey: string = currentBlockKey;
+
+        let shouldArm = false;
+        prevEditorState.read(() => {
+          const previousBlock = $getNodeByKey(blockKey);
+          if (previousBlock === null) {
+            shouldArm = isFreshSingleSlashTextNode;
+            return;
+          }
+          const previousBeforeSelection = $textBeforeSelectionStartOnLine();
+          shouldArm =
+            previousBeforeSelection !== null &&
+            previousBeforeSelection.trimStart() === "";
+        });
+
+        if (shouldArm) {
+          isSlashSessionActiveReference.current = true;
+        }
+      },
+      { skipInitialization: true },
+    );
+
+    return () => {
+      unregister();
+      isSlashSessionActiveReference.current = false;
+    };
+  }, [editor]);
 
   /*
    * Only a "/" that starts its line opens the menu. The basic matcher accepts
@@ -455,6 +552,14 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
    */
   const checkForTriggerMatch = useCallback(
     (text: string, editor: LexicalEditor) => {
+      if (!isSlashSessionActiveReference.current) return null;
+      const selection = $getSelection();
+      if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+        return null;
+      }
+      if ($isDisallowedSlashContext(selection.anchor.getNode())) {
+        return null;
+      }
       const match = checkForSlashMatch(text, editor);
       if (match === null) return null;
       const beforeCaret = $textBeforeCaretOnLine();
@@ -534,6 +639,9 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
   const handleQueryChange = useCallback(
     (query: string | null) => {
       const isOpen = query !== null;
+      if (!isOpen) {
+        isSlashSessionActiveReference.current = false;
+      }
       setQueryString(query);
       setIsMenuOpen(isOpen);
 
@@ -546,6 +654,15 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
     },
     [setIsComponentPickerOpen],
   );
+
+  const handleMenuClose = useCallback(() => {
+    isSlashSessionActiveReference.current = false;
+    setQueryString(null);
+    setIsMenuOpen(false);
+    queryStringReference.current = null;
+    isMenuOpenReference.current = false;
+    setIsComponentPickerOpen(false);
+  }, [setIsComponentPickerOpen]);
 
   const styledElementReference = useRef<HTMLElement | null>(null);
   const styledKeyReference = useRef<string | null>(null);
@@ -643,13 +760,17 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
           const anchorOffset = selection.anchor.offset;
           const slashIndex = anchorOffset - query.length - 1;
 
-          if (slashIndex >= 0 && text.charAt(slashIndex) === "/") {
+          if (
+            anchorOffset === text.length &&
+            slashIndex >= 0 &&
+            text.charAt(slashIndex) === "/"
+          ) {
             nextKey = anchorNode.getKey();
             return;
           }
 
           // If caret is at the beginning of this text node, the "/" might be in a previous text sibling.
-          if (anchorOffset === 0 && query.length === 0) {
+          if (anchorOffset === 0 && text.length === 0 && query.length === 0) {
             const previous = anchorNode.getPreviousSibling();
             if (previous != undefined && $isTextNode(previous)) {
               const previousText = previous.getTextContent();
@@ -714,6 +835,7 @@ export function ComponentPickerMenuPlugin(): JSX.Element {
       </style>
       <LexicalTypeaheadMenuPlugin<ComponentPickerOption>
         onQueryChange={handleQueryChange}
+        onClose={handleMenuClose}
         onSelectOption={onSelectOption}
         triggerFn={checkForTriggerMatch}
         options={flatOptions}

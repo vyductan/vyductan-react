@@ -11,6 +11,7 @@ import {
   COMMAND_PRIORITY_CRITICAL,
   KEY_DOWN_COMMAND,
   PASTE_COMMAND,
+  PASTE_TAG,
   SELECTION_INSERT_CLIPBOARD_NODES_COMMAND,
 } from "lexical";
 
@@ -51,12 +52,15 @@ export function PasteCleanupPlugin({
     let fromOutside = false;
 
     const pastePlainText = (text: string) => {
-      editor.update(() => {
-        const selection = $getSelection();
-        if ($isRangeSelection(selection) && text.length > 0) {
-          $insertPlainText(selection, text);
-        }
-      });
+      editor.update(
+        () => {
+          const selection = $getSelection();
+          if ($isRangeSelection(selection) && text.length > 0) {
+            $insertPlainText(selection, text);
+          }
+        },
+        { tag: PASTE_TAG },
+      );
     };
 
     return mergeRegister(

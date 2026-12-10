@@ -200,17 +200,17 @@ test("Enter in the last row of a table that ends the document adds a line", asyn
   expect(cells()).toStrictEqual([["top"], ["bottom"]]);
 });
 
-/** With the "/" menu open in a cell, Enter picks from the menu. */
-test("Enter with the slash menu open in a cell picks from the menu", async () => {
+/** With an emoji ":" menu open in a cell, Enter picks from the menu. */
+test("Enter with a typeahead menu open in a cell picks from the menu", async () => {
   await table("top", () => [$createParagraphNode()]);
 
-  await userEvent.keyboard("/numbered");
+  await userEvent.keyboard(":smile");
   await waitFor(() =>
     expect(document.querySelector('[role="option"]')).not.toBeNull(),
   );
   await userEvent.keyboard("{Enter}");
 
-  await waitFor(() => expect(document.querySelector("td ol")).not.toBeNull());
+  await waitFor(() => expect(cells()).toStrictEqual([["😀"], ["bottom"]]));
 });
 
 /**

@@ -34,7 +34,7 @@ export function TableCellEnterPlugin(): null {
         KEY_ENTER_COMMAND,
         (event) => {
           if (event?.shiftKey || event?.isComposing) return false;
-          // A "/", "@" or ":" menu open: Enter is its pick. Lexical marks
+          // An "@" or ":" menu open: Enter is its pick. Lexical marks
           // the root while one is.
           if (editor.getRootElement()?.hasAttribute("aria-controls")) {
             return false;
