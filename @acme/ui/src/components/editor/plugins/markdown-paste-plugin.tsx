@@ -15,6 +15,10 @@ import {
 } from "lexical";
 
 import { MARKDOWN_DOCUMENT_TRANSFORMERS } from "../transformers/markdown-transformers";
+import {
+  isNotionClipboardHtml,
+  NOTION_BLOCKS_MIME,
+} from "../utils/notion-empty-blocks";
 
 const MARKDOWN_PASTE_SYNTAX_REGEXP =
   /^#{1,6}\s|^\s*\*\s|^\s*-\s|^\s*\d+\.\s|^>\s|^`|^\[.*\]\(|^!\[.*\]\(/m;
@@ -232,9 +236,15 @@ export function MarkdownPastePlugin(): null {
           return false;
         }
 
-        // The HTML is the better copy whenever it holds formatting: leave it
-        // to the HTML import.
-        if (htmlCarriesFormatting(clipboardData.getData("text/html"))) {
+        const html = clipboardData.getData("text/html");
+        // The HTML is the better copy whenever it holds formatting or comes from
+        // Notion (whose rich HTML has its own fixup pipeline): leave it to the
+        // HTML import.
+        if (
+          htmlCarriesFormatting(html) ||
+          isNotionClipboardHtml(html) ||
+          (html !== "" && clipboardData.getData(NOTION_BLOCKS_MIME) !== "")
+        ) {
           return false;
         }
 

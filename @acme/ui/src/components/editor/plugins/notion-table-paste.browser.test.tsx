@@ -17,6 +17,7 @@ import {
   lexicalContentToMarkdown,
   markdownToLexicalContent,
 } from "../utils/lexical-converter";
+import { NOTION_BLOCKS_MIME } from "../utils/notion-empty-blocks";
 
 declare const __NOTION_CLIPBOARD_PAYLOAD__: string;
 
@@ -49,7 +50,11 @@ const NOTION_HTML =
 const NOTION_TEXT =
   "**Các việc cần làm**\n\n|  |  |  |\n| --- | --- | --- |\n| Dọn dẹp AGENTS/CLAUDE.md\nMEMORY.md |  |  |\n| Tái cấu trúc các thư mục\n  • source code\n  • configuration files\n  • testing (test suites)\n  • assets\n  • documents\n  • adr, scratch,... |  |  |\n| Chỉ AI agent nơi lấy ngữ cảnh |  |  |\n| Tìm hiểu claude agent team |  |  |\n| Viết những thứ còn thiếu xót | business\nhiệu năng\nbảo mật\nbugs do người dùng báo về\nverify agents\ntest, fuzz test (kiểu click lung tung, cố dùng thử như người thật), tìm bugs trong implementation code, cố tìm ra các vấn đề rồi tự sửa luôn, lặp lại quy trình đó cho đến khi PR sẵn sàng để merge |  |\n| Recall lại quá trình làm trước đây để tìm những thiếu xót |  |  |\n| Xây dựng một quy trình để làm 1 new feature\nChẳng hạn phân bổ thời gian 70% for spec, 10% for execute code, 20% for testing, document |  |  |\n\n- Mattpocock không xem lại spec.md mà AI tạo ra";
 
-async function pasteClipboard(html: string, plain: string) {
+async function pasteClipboard(
+  html: string,
+  plain: string,
+  extra?: Record<string, string>,
+) {
   let editor: LexicalEditor | null = null;
   render(
     <Editor autoFocus={false}>
@@ -64,6 +69,9 @@ async function pasteClipboard(html: string, plain: string) {
   const clipboardData = new DataTransfer();
   clipboardData.setData("text/html", html);
   clipboardData.setData("text/plain", plain);
+  for (const [type, value] of Object.entries(extra ?? {})) {
+    clipboardData.setData(type, value);
+  }
   root.dispatchEvent(
     new ClipboardEvent("paste", {
       bubbles: true,
@@ -429,3 +437,408 @@ test.skipIf(!__NOTION_CLIPBOARD_PAYLOAD__)(
     expect(lexicalContentToMarkdown(markdownToLexicalContent(md))).toBe(md);
   },
 );
+
+const NOTION_VC = "<!-- notionvc: 45da4884-5380-462e-b9af-74dac1c5d813 -->";
+const EMPTY_LINE_MARK = "\u2063";
+
+function makeNotionBlocksPayload(
+  blocks: Array<{ id: string; type: string; title?: string }>,
+): string {
+  return JSON.stringify({
+    blocks: blocks.map((block) => ({
+      blockId: block.id,
+      blockSubtree: {
+        __version__: 3,
+        block: {
+          [block.id]: {
+            value: {
+              id: block.id,
+              type: block.type,
+              ...(block.title !== undefined
+                ? { properties: { title: [[block.title]] } }
+                : {}),
+            },
+          },
+        },
+      },
+    })),
+  });
+}
+
+function readTopLevelShape(live: LexicalEditor) {
+  return live.getEditorState().read(() =>
+    $getRoot()
+      .getChildren()
+      .map((node) => ({
+        type: node.getType(),
+        text: node.getTextContent(),
+        children: $isElementNode(node)
+          ? node.getChildren().map((child) => child.getType())
+          : [],
+      })),
+  );
+}
+
+/**
+ * Mirrors `vscode-md`'s empty-lines save/load pipeline (`webview/empty-lines.ts`):
+ * marks top-level empty paragraphs with EMPTY_LINE_MARK for markdown export,
+ * strips the marker lines to leave extra blank lines, and reloads via marked markdown.
+ */
+function roundTripWithEmptyLines(live: LexicalEditor): {
+  exportedMarkdown: string;
+  reloadedTopLevel: Array<{ type: string; text: string }>;
+} {
+  const json = live.getEditorState().toJSON() as {
+    root: {
+      children: Array<{
+        type: string;
+        children?: Array<{ type: string; text?: string }>;
+        [key: string]: unknown;
+      }>;
+      [key: string]: unknown;
+    };
+  };
+  const isEmptyPara = (node: {
+    type: string;
+    children?: Array<{ type: string; text?: string }>;
+  }) =>
+    node.type === "paragraph" &&
+    (node.children ?? []).every(
+      (child) => child.type === "text" && (child.text ?? "") === "",
+    );
+  const firstBlock = json.root.children.findIndex((n) => !isEmptyPara(n));
+  const lastBlock = json.root.children.findLastIndex((n) => !isEmptyPara(n));
+  const markedJson = {
+    ...json,
+    root: {
+      ...json.root,
+      children: json.root.children.map((node, idx) =>
+        idx > firstBlock && idx < lastBlock && isEmptyPara(node)
+          ? {
+              ...node,
+              children: [
+                {
+                  type: "text",
+                  version: 1,
+                  text: EMPTY_LINE_MARK,
+                  detail: 0,
+                  format: 0,
+                  mode: "normal",
+                  style: "",
+                },
+              ],
+            }
+          : node,
+      ),
+    },
+  };
+  const exportedWithMarks = live
+    .parseEditorState(JSON.stringify(markedJson))
+    .read(() => $convertToMarkdownDocument());
+  const exportedMarkdown = exportedWithMarks
+    .split("\n")
+    .filter((line) => line !== EMPTY_LINE_MARK)
+    .join("\n");
+
+  const lines = exportedMarkdown.split("\n");
+  const markedForReload: string[] = [];
+  let blanks = 0;
+  let seenBlock = false;
+  for (const line of lines) {
+    if (line.trim() === "") {
+      blanks += 1;
+      continue;
+    }
+    if (blanks > 0) {
+      markedForReload.push("");
+      if (seenBlock) {
+        for (let i = 1; i < blanks; i++)
+          markedForReload.push(EMPTY_LINE_MARK, "");
+      }
+      blanks = 0;
+    }
+    seenBlock = true;
+    markedForReload.push(line);
+  }
+  const reloadedContent = markdownToLexicalContent(markedForReload.join("\n"));
+  expect(
+    lexicalContentToMarkdown(reloadedContent)
+      .split("\n")
+      .filter((line) => line !== EMPTY_LINE_MARK)
+      .join("\n"),
+  ).toBe(exportedMarkdown);
+
+  interface SerializedNodeShape {
+    type: string;
+    text?: string;
+    children?: SerializedNodeShape[];
+  }
+
+  const extractSerializedText = (node: SerializedNodeShape): string =>
+    node.text ?? (node.children ?? []).map(extractSerializedText).join("");
+
+  const reloadedTopLevel = (
+    (
+      reloadedContent.root as {
+        children?: SerializedNodeShape[];
+      }
+    ).children ?? []
+  ).map((node) => {
+    const text = extractSerializedText(node);
+    return {
+      type: node.type,
+      text: text === EMPTY_LINE_MARK ? "" : text,
+    };
+  });
+
+  return { exportedMarkdown, reloadedTopLevel };
+}
+
+test("restores a single empty block between two Notion paragraphs and round-trips", async () => {
+  const html = `<meta charset='utf-8'><p>First paragraph</p><p>Second paragraph</p>${NOTION_VC}`;
+  const plain = "First paragraph\n\nSecond paragraph";
+  const blocksJson = makeNotionBlocksPayload([
+    { id: "p1", type: "text", title: "First paragraph" },
+    { id: "e1", type: "text", title: "" },
+    { id: "p2", type: "text", title: "Second paragraph" },
+  ]);
+
+  const { live } = await pasteClipboard(html, plain, {
+    [NOTION_BLOCKS_MIME]: blocksJson,
+  });
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      { type: "paragraph", text: "First paragraph", children: ["text"] },
+      { type: "paragraph", text: "", children: [] },
+      { type: "paragraph", text: "Second paragraph", children: ["text"] },
+    ]);
+  });
+
+  const { exportedMarkdown, reloadedTopLevel } = roundTripWithEmptyLines(live);
+  expect(exportedMarkdown).toBe("First paragraph\n\n\nSecond paragraph");
+  expect(reloadedTopLevel).toStrictEqual([
+    { type: "paragraph", text: "First paragraph" },
+    { type: "paragraph", text: "" },
+    { type: "paragraph", text: "Second paragraph" },
+  ]);
+});
+
+test("restores consecutive empty blocks alongside headings, checklists, tables, and filename unlinking", async () => {
+  const html =
+    "<meta charset='utf-8'>" +
+    "<h2>Section</h2>" +
+    '<p>Read <a href="http://notes.md">notes.md</a></p>' +
+    "<table><thead><tr><th>Step</th><th>Detail</th></tr></thead>" +
+    "<tbody><tr><td>1</td><td>Line one</td></tr>" +
+    "<tr><td>Line two</td><td></td></tr></tbody></table>" +
+    "<ul><li>[ ]  Verify gap</li></ul>" +
+    NOTION_VC;
+  const plain = [
+    "## Section",
+    "",
+    "Read notes.md",
+    "",
+    "| Step | Detail |",
+    "| --- | --- |",
+    "| 1 | Line one",
+    "Line two |",
+    "",
+    "- [ ]  Verify gap",
+  ].join("\n");
+  const blocksJson = makeNotionBlocksPayload([
+    { id: "h", type: "sub_header", title: "Section" },
+    { id: "e1", type: "text", title: "" },
+    { id: "e2", type: "text", title: "" },
+    { id: "p", type: "text", title: "Read notes.md" },
+    { id: "tbl", type: "table" },
+    { id: "e3", type: "text", title: "" },
+    { id: "td", type: "to_do", title: "Verify gap" },
+  ]);
+
+  const { live } = await pasteClipboard(html, plain, {
+    [NOTION_BLOCKS_MIME]: blocksJson,
+  });
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live).map((n) => n.type)).toStrictEqual([
+      "heading",
+      "paragraph",
+      "paragraph",
+      "paragraph",
+      "table",
+      "paragraph",
+      "check-block",
+    ]);
+  });
+
+  expect(readTopLevelShape(live)).toStrictEqual([
+    { type: "heading", text: "Section", children: ["text"] },
+    { type: "paragraph", text: "", children: [] },
+    { type: "paragraph", text: "", children: [] },
+    { type: "paragraph", text: "Read notes.md", children: ["text"] },
+    {
+      type: "table",
+      text: expect.any(String),
+      children: ["tablerow", "tablerow"],
+    },
+    { type: "paragraph", text: "", children: [] },
+    { type: "check-block", text: "Verify gap", children: ["text"] },
+  ]);
+  expect(
+    live.getEditorState().read(() =>
+      $dfs()
+        .map(({ node }) => node)
+        .filter($isLinkNode),
+    ),
+  ).toHaveLength(0);
+
+  const { exportedMarkdown, reloadedTopLevel } = roundTripWithEmptyLines(live);
+  expect(exportedMarkdown).toContain("## Section\n\n\n\nRead notes.md");
+  expect(exportedMarkdown).toContain("\n\n\n- [ ] Verify gap");
+  expect(reloadedTopLevel.map((n) => n.type)).toStrictEqual([
+    "heading",
+    "paragraph",
+    "paragraph",
+    "paragraph",
+    "table",
+    "paragraph",
+    "check-block",
+  ]);
+});
+
+test("splits merged Notion bullet list at an empty block and round-trips", async () => {
+  const html = `<meta charset='utf-8'><ul><li>One</li><li>Two</li><li>Three</li></ul>${NOTION_VC}`;
+  const plain = ["- One", "- Two", "", "- Three"].join("\n");
+  const blocksJson = makeNotionBlocksPayload([
+    { id: "l1", type: "bulleted_list", title: "One" },
+    { id: "l2", type: "bulleted_list", title: "Two" },
+    { id: "e1", type: "text", title: "" },
+    { id: "l3", type: "bulleted_list", title: "Three" },
+  ]);
+
+  const { live } = await pasteClipboard(html, plain, {
+    [NOTION_BLOCKS_MIME]: blocksJson,
+  });
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      {
+        type: "list",
+        text: "One\n\nTwo",
+        children: ["listitem", "listitem"],
+      },
+      { type: "paragraph", text: "", children: [] },
+      { type: "list", text: "Three", children: ["listitem"] },
+    ]);
+  });
+
+  const { exportedMarkdown, reloadedTopLevel } = roundTripWithEmptyLines(live);
+  expect(exportedMarkdown).toBe("- One\n- Two\n\n\n- Three");
+  expect(reloadedTopLevel).toStrictEqual([
+    { type: "list", text: "OneTwo" },
+    { type: "paragraph", text: "" },
+    { type: "list", text: "Three" },
+  ]);
+});
+
+test("falls back to plain text newlines when Notion block subtree metadata is absent", async () => {
+  const html = `<meta charset='utf-8'><p>Alpha</p><p>Beta</p>${NOTION_VC}`;
+  const plain = "Alpha\n\n\nBeta";
+
+  const { live } = await pasteClipboard(html, plain);
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      { type: "paragraph", text: "Alpha", children: ["text"] },
+      { type: "paragraph", text: "", children: [] },
+      { type: "paragraph", text: "Beta", children: ["text"] },
+    ]);
+  });
+
+  expect(roundTripWithEmptyLines(live).exportedMarkdown).toBe(
+    "Alpha\n\n\nBeta",
+  );
+});
+
+test("keeps literal markdown-looking Notion paragraphs out of MarkdownPastePlugin and restores empty gap", async () => {
+  const html = `<meta charset='utf-8'><p>Keep \`code\` literal</p><p>- literal dash</p>${NOTION_VC}`;
+  const plain = "Keep `code` literal\n\n\n- literal dash";
+
+  const { live } = await pasteClipboard(html, plain);
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      { type: "paragraph", text: "Keep `code` literal", children: ["text"] },
+      { type: "paragraph", text: "", children: [] },
+      { type: "paragraph", text: "- literal dash", children: ["text"] },
+    ]);
+  });
+
+  const { exportedMarkdown, reloadedTopLevel } = roundTripWithEmptyLines(live);
+  expect(exportedMarkdown).toBe("Keep \\`code\\` literal\n\n\n- literal dash");
+  expect(reloadedTopLevel).toStrictEqual([
+    { type: "paragraph", text: "Keep `code` literal" },
+    { type: "paragraph", text: "" },
+    { type: "list", text: "literal dash" },
+  ]);
+});
+
+test("normalizes existing <p><br><br></p> empty paragraphs without duplicating them", async () => {
+  const html = `<meta charset='utf-8'><p>Alpha</p><p><br><br></p><p>Beta</p>${NOTION_VC}`;
+  const plain = "Alpha\n\n\nBeta";
+  const blocksJson = makeNotionBlocksPayload([
+    { id: "p1", type: "text", title: "Alpha" },
+    { id: "e1", type: "text", title: "" },
+    { id: "p2", type: "text", title: "Beta" },
+  ]);
+
+  const { live } = await pasteClipboard(html, plain, {
+    [NOTION_BLOCKS_MIME]: blocksJson,
+  });
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      { type: "paragraph", text: "Alpha", children: ["text"] },
+      { type: "paragraph", text: "", children: [] },
+      { type: "paragraph", text: "Beta", children: ["text"] },
+    ]);
+  });
+
+  const { exportedMarkdown } = roundTripWithEmptyLines(live);
+  expect(exportedMarkdown).toBe("Alpha\n\n\nBeta");
+});
+
+test("ignores leading and trailing empty blocks in Notion block tree", async () => {
+  const html = `<meta charset='utf-8'><p>Only</p>${NOTION_VC}`;
+  const plain = "\n\nOnly\n\n";
+  const blocksJson = makeNotionBlocksPayload([
+    { id: "e1", type: "text", title: "" },
+    { id: "p1", type: "text", title: "Only" },
+    { id: "e2", type: "text", title: "" },
+  ]);
+
+  const { live } = await pasteClipboard(html, plain, {
+    [NOTION_BLOCKS_MIME]: blocksJson,
+  });
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      { type: "paragraph", text: "Only", children: ["text"] },
+    ]);
+  });
+});
+
+test("leaves non-Notion HTML pastes unchanged even when plain text has extra blank lines", async () => {
+  const html = "<meta charset='utf-8'><p>First</p><p>Second</p>";
+  const plain = "First\n\n\nSecond";
+
+  const { live } = await pasteClipboard(html, plain);
+
+  await waitFor(() => {
+    expect(readTopLevelShape(live)).toStrictEqual([
+      { type: "paragraph", text: "First", children: ["text"] },
+      { type: "paragraph", text: "Second", children: ["text"] },
+    ]);
+  });
+});

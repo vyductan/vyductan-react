@@ -24,18 +24,21 @@ import {
 
 import type { PlainTableRow } from "../utils/notion-plain-table";
 import { $createTableCell } from "../transformers/markdown-table-transformer";
+import {
+  buildNotionEmptyBlockPlan,
+  isNotionClipboardHtml,
+  NOTION_BLOCKS_MIME,
+} from "../utils/notion-empty-blocks";
 import { $convertNotionChecklists } from "../utils/notion-paste-checklists";
+import { $restoreNotionEmptyBlocks } from "../utils/notion-paste-empty-blocks";
 import {
   endsWithRowPipe,
   hasSplitRows,
   notionPlainTables,
 } from "../utils/notion-plain-table";
 
-/** Notion signs its HTML copy with this comment. */
-const NOTION_HTML_MARK = "<!-- notionvc:";
-
 /**
- * Mends what Notion's HTML copy breaks, from its plain-text copy:
+ * Mends what Notion's HTML copy breaks, from its plain-text and block-tree copies:
  *
  * - A cell of several lines came as a row for each line (or truncated
  *   mid-table into `<pre><code>` and `<p>` when nested bullets indented 4+
@@ -46,14 +49,17 @@ const NOTION_HTML_MARK = "<!-- notionvc:";
  *   which are converted to CheckBlockNodes.
  * - A file name (`MEMORY.md`) came linked to `http://MEMORY.md`: Notion took
  *   it for a site. Where the plain text has no such address, it is words.
+ * - Empty text blocks between blocks are omitted or collapsed in Notion's
+ *   HTML export, so blank paragraphs are restored from Notion's block tree
+ *   (or plain text fallback).
  */
 export function NotionTablePastePlugin(): null {
   const [editor] = useLexicalComposerContext();
 
   useEffect(() => {
-    // The plain text of a Notion paste on its way in: its nodes reach
+    // The Notion clipboard payload on its way in: its nodes reach
     // SELECTION_INSERT_CLIPBOARD_NODES_COMMAND in the same update.
-    let pending: string | undefined;
+    let pending: { plain: string; blocksJson: string } | undefined;
 
     return mergeRegister(
       editor.registerCommand(
@@ -62,8 +68,12 @@ export function NotionTablePastePlugin(): null {
           pending = undefined;
           if (!("clipboardData" in event) || !event.clipboardData) return false;
           const html = event.clipboardData.getData("text/html");
-          if (!html.includes(NOTION_HTML_MARK)) return false;
-          pending = event.clipboardData.getData("text/plain");
+          const blocksJson = event.clipboardData.getData(NOTION_BLOCKS_MIME);
+          if (!isNotionClipboardHtml(html) && !blocksJson) return false;
+          pending = {
+            plain: event.clipboardData.getData("text/plain"),
+            blocksJson,
+          };
           queueMicrotask(() => {
             pending = undefined;
           });
@@ -74,9 +84,10 @@ export function NotionTablePastePlugin(): null {
       editor.registerCommand(
         SELECTION_INSERT_CLIPBOARD_NODES_COMMAND,
         ({ nodes, selection }) => {
-          const plain = pending;
+          const payload = pending;
           pending = undefined;
-          if (plain === undefined) return false;
+          if (payload === undefined) return false;
+          const { plain, blocksJson } = payload;
           // A cell is read from markdown, which moves the caret into it — a
           // cell not in the document yet — and moves it on this very
           // selection, the one the paste then goes in at. Put it back.
@@ -102,6 +113,10 @@ export function NotionTablePastePlugin(): null {
           }
           $convertNotionChecklists(nodes);
           $unlinkFileNames(nodes, plain);
+          $restoreNotionEmptyBlocks(
+            nodes,
+            buildNotionEmptyBlockPlan({ blocksJson, plain }),
+          );
           // Only mended: the paste goes on as usual.
           return false;
         },
