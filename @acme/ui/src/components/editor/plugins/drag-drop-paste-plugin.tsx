@@ -21,6 +21,7 @@ import {
   COMMAND_PRIORITY_LOW,
   HISTORY_MERGE_TAG,
   PASTE_COMMAND,
+  PASTE_TAG,
 } from "lexical";
 
 import { message } from "../../message/message";
@@ -86,53 +87,56 @@ export function DragDropPastePlugin({
                 const nodeReference: { current: null | string } = {
                   current: null,
                 };
-                editor.update(() => {
-                  // Get the target node from the ref
-                  const targetKey = targetNodeKeyReference.current;
-                  if (targetKey) {
-                    const targetNode = $getNodeByKey(targetKey);
-                    if (targetNode) {
-                      // Create image node directly without inserting it
+                editor.update(
+                  () => {
+                    // Get the target node from the ref
+                    const targetKey = targetNodeKeyReference.current;
+                    if (targetKey) {
+                      const targetNode = $getNodeByKey(targetKey);
+                      if (targetNode) {
+                        // Create image node directly without inserting it
+                        const imageNode = $createImageNode({
+                          altText: file.name,
+                          src: source,
+                          loading: true,
+                        });
+
+                        // Insert after the target node
+                        targetNode.insertAfter(imageNode);
+                        nodeReference.current = imageNode.getKey();
+                        return;
+                      }
+                    }
+
+                    // Pasted in a caption: the page has no caret then, and
+                    // the image went to the very end of it. It goes right
+                    // after the image whose caption it was.
+                    const captioned = $captionedImage(editor);
+                    if (captioned) {
                       const imageNode = $createImageNode({
                         altText: file.name,
                         src: source,
                         loading: true,
                       });
-
-                      // Insert after the target node
-                      targetNode.insertAfter(imageNode);
+                      const line = $createParagraphNode().append(imageNode);
+                      $insertLineAfterImage(captioned, line);
+                      line.selectEnd();
                       nodeReference.current = imageNode.getKey();
                       return;
                     }
-                  }
 
-                  // Pasted in a caption: the page has no caret then, and
-                  // the image went to the very end of it. It goes right
-                  // after the image whose caption it was.
-                  const captioned = $captionedImage(editor);
-                  if (captioned) {
-                    const imageNode = $createImageNode({
+                    // Fallback to default insertion
+                    const node = $insertImageNode({
                       altText: file.name,
                       src: source,
                       loading: true,
                     });
-                    const line = $createParagraphNode().append(imageNode);
-                    $insertLineAfterImage(captioned, line);
-                    line.selectEnd();
-                    nodeReference.current = imageNode.getKey();
-                    return;
-                  }
-
-                  // Fallback to default insertion
-                  const node = $insertImageNode({
-                    altText: file.name,
-                    src: source,
-                    loading: true,
-                  });
-                  if (node) {
-                    nodeReference.current = node.getKey();
-                  }
-                });
+                    if (node) {
+                      nodeReference.current = node.getKey();
+                    }
+                  },
+                  { tag: PASTE_TAG },
+                );
 
                 // Clear the target ref after insertion
                 targetNodeKeyReference.current = null;

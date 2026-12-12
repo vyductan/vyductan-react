@@ -95,3 +95,33 @@ jobs:
 
       - name: Unit tests
         run: pnpm -F @acme/ui test:unit
+
+  test-browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup
+        uses: ./@acme/github/setup
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Chromium browser
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        run: pnpm -F @acme/ui exec playwright install --with-deps chromium
+
+      - name: Install Chromium OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        run: pnpm -F @acme/ui exec playwright install-deps chromium
+
+      - name: Copy env
+        shell: bash
+        run: cp .env.example .env
+
+      - name: Browser tests
+        run: pnpm -F @acme/ui test:browser
