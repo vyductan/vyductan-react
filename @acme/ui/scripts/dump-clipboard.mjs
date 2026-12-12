@@ -5,7 +5,7 @@
  *
  * Usage:
  *   pnpm -F @acme/ui clipboard:dump
- *   pnpm -F @acme/ui clipboard:dump --out /tmp/notion.json [--include-custom]
+ *   pnpm -F @acme/ui clipboard:dump --out /tmp/notion.json [--no-custom]
  */
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -20,7 +20,7 @@ if (process.platform !== "darwin") {
 
 function parseArgs(argv) {
   let outPath;
-  let includeCustom = false;
+  let includeCustom = true;
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--out") {
@@ -31,6 +31,8 @@ function parseArgs(argv) {
       i += 1;
     } else if (arg === "--include-custom") {
       includeCustom = true;
+    } else if (arg === "--no-custom") {
+      includeCustom = false;
     } else {
       throw new Error(`Unknown argument: ${arg}`);
     }

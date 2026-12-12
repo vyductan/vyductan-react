@@ -419,27 +419,36 @@ test("does not swallow trailing siblings that do not close the table with a pipe
   ).toBeGreaterThanOrEqual(2);
 });
 
+const EMPTY_LINE_MARK = "\u2063";
+
 test.skipIf(!__NOTION_CLIPBOARD_PAYLOAD__)(
   "replays a captured Notion clipboard payload cleanly and round-trips",
   async () => {
-    const { html, plain } = JSON.parse(__NOTION_CLIPBOARD_PAYLOAD__) as {
+    const { html, plain, customTypes } = JSON.parse(
+      __NOTION_CLIPBOARD_PAYLOAD__,
+    ) as {
       html: string;
       plain: string;
+      customTypes?: Array<{ mime?: string; value?: string }>;
     };
-    const { live } = await pasteClipboard(html, plain);
+    const extra: Record<string, string> = {};
+    for (const entry of customTypes ?? []) {
+      if (entry.mime && typeof entry.value === "string") {
+        extra[entry.mime] = entry.value;
+      }
+    }
+    const { live } = await pasteClipboard(html, plain, extra);
 
     await waitFor(() => {
       const md = live.getEditorState().read(() => $convertToMarkdownDocument());
       expect(md.trim().length).toBeGreaterThan(0);
     });
 
-    const md = live.getEditorState().read(() => $convertToMarkdownDocument());
-    expect(lexicalContentToMarkdown(markdownToLexicalContent(md))).toBe(md);
+    roundTripWithEmptyLines(live);
   },
 );
 
 const NOTION_VC = "<!-- notionvc: 45da4884-5380-462e-b9af-74dac1c5d813 -->";
-const EMPTY_LINE_MARK = "\u2063";
 
 function makeNotionBlocksPayload(
   blocks: Array<{ id: string; type: string; title?: string }>,
