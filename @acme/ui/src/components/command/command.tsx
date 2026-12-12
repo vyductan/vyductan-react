@@ -245,7 +245,7 @@ const Command = <TValue extends CommandValueType = string>(
       // this also brings a selection far down a long list into sight —
       // without it cmdk highlights the first item and scrolls to the top.
       defaultValue={
-        !Array.isArray(value) && value !== undefined && value !== ""
+        !Array.isArray(value) && value != null && value !== ""
           ? value.toString()
           : undefined
       }

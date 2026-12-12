@@ -238,4 +238,61 @@ describe("AutoComplete", () => {
     fireEvent.click(screen.getByText("A one"));
     expect(changes).toEqual(["a1"]);
   });
+
+  test("opens without throwing when controlled value is null (Field normalization)", () => {
+    render(
+      React.createElement(AutoComplete, {
+        open: true,
+        placeholder: "Choose a parent",
+        value: null as unknown as string,
+        options: [
+          { label: "Core", value: "1" },
+          { label: "Web", value: "2" },
+        ],
+      }),
+    );
+
+    expect(screen.getByText("Core")).toBeInTheDocument();
+    expect(screen.getByText("Web")).toBeInTheDocument();
+  });
+
+  test("allowClear resets value to null without opening popover or crashing on reopen", () => {
+    const changes: unknown[] = [];
+
+    function ControlledWrapper() {
+      const [val, setVal] = React.useState<string | number | null>("1");
+      return React.createElement(AutoComplete, {
+        allowClear: true,
+        placeholder: "Choose a parent",
+        value: val as unknown as string,
+        onChange: (next) => {
+          changes.push(next);
+          setVal(next ?? null);
+        },
+        options: [
+          { label: "Core", value: "1" },
+          { label: "Web", value: "2" },
+        ],
+      });
+    }
+
+    render(React.createElement(ControlledWrapper));
+
+    const trigger = screen.getByRole("combobox");
+    expect(trigger).toHaveTextContent("Core");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+
+    const clearBtn = screen.getByRole("button");
+    fireEvent.pointerDown(clearBtn);
+    fireEvent.click(clearBtn);
+
+    expect(changes).toEqual([undefined]);
+    expect(trigger).toHaveTextContent("Choose a parent");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText("Web")).not.toBeInTheDocument();
+
+    fireEvent.click(trigger);
+    expect(screen.getByText("Core")).toBeInTheDocument();
+    expect(screen.getByText("Web")).toBeInTheDocument();
+  });
 });

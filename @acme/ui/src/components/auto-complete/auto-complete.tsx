@@ -369,6 +369,11 @@ const AutoComplete = <
               value && "group-hover:opacity-30",
               value && "hover:opacity-50",
             )}
+            onPointerDown={(e) => {
+              if (!value) return; // don't intercept when nothing to clear
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             onClick={(e) => {
               if (!value) return; // don't intercept when nothing to clear
               e.preventDefault();
