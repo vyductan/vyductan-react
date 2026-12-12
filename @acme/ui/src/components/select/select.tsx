@@ -138,7 +138,7 @@ const Select = <
   // fix placeholder did not back when set value to undefined
   // https://github.com/radix-ui/primitives/issues/1569#issuecomment-1434801848
   // https://github.com/radix-ui/primitives/issues/1569#issuecomment-2166384619
-  const [key, setKey] = React.useState<number>(() => +Date.now());
+  const [key, setKey] = React.useState(0);
 
   // ======================= CUSTOM SELECT =======================
 
@@ -232,7 +232,7 @@ const Select = <
     value,
   );
   let selectedValues: TValue[] = [];
-  if (internalValue !== undefined) {
+  if (internalValue != null) {
     if (isMultiple && Array.isArray(internalValue)) {
       selectedValues = internalValue;
     } else if (isDefault && !Array.isArray(internalValue)) {
@@ -248,12 +248,8 @@ const Select = <
   // (which would drop focus / search state mid-interaction).
   const previousValueReference = React.useRef(value);
   React.useEffect(() => {
-    if (
-      isDefault &&
-      previousValueReference.current !== undefined &&
-      value === undefined
-    ) {
-      setKey(+Date.now());
+    if (isDefault && previousValueReference.current != null && value == null) {
+      setKey((prev) => prev + 1);
     }
     previousValueReference.current = value;
   }, [value, isDefault]);
@@ -891,12 +887,12 @@ const Select = <
                   onPointerDown={() => {
                     if (disabled) return;
                     clearValue();
-                    setKey(+Date.now());
+                    setKey((prev) => prev + 1);
                   }}
                   onClear={() => {
                     if (disabled) return;
                     clearValue();
-                    setKey(+Date.now());
+                    setKey((prev) => prev + 1);
                   }}
                 />
               )}
@@ -982,12 +978,12 @@ const Select = <
                     onPointerDown={() => {
                       if (disabled) return;
                       clearValue();
-                      setKey(+Date.now());
+                      setKey((prev) => prev + 1);
                     }}
                     onClear={() => {
                       if (disabled) return;
                       clearValue();
-                      setKey(+Date.now());
+                      setKey((prev) => prev + 1);
                     }}
                   />
                 )}
@@ -1022,11 +1018,10 @@ const Select = <
     >
       <ShadcnSelect
         key={key}
-        defaultValue={
-          isDefault ? (defaultValue as string | undefined) : undefined
-        }
         value={
-          isDefault ? (firstSelectedValue as string | undefined) : undefined
+          isDefault
+            ? ((firstSelectedValue as string | undefined) ?? "")
+            : undefined
         }
         onValueChange={
           isDefault
@@ -1069,7 +1064,7 @@ const Select = <
               clearValue();
             }
 
-            setKey(+Date.now());
+            setKey((prev) => prev + 1);
           }}
           {...triggerProperties} // for form-control
         >

@@ -1,0 +1,18 @@
+#!/bin/sh
+set -eu
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+# Optional local English-only guard for @acme/ui/src
+if [ -f "/Users/vyductan/.atelier/acme-guard/check-english-only.ts" ]; then
+  node "/Users/vyductan/.atelier/acme-guard/check-english-only.ts" --staged
+fi
+
+staged_ui=$(git diff --cached --name-only --diff-filter=ACMR -- '@acme/ui/src/*.ts' '@acme/ui/src/*.tsx' '@acme/ui/src/**/*.ts' '@acme/ui/src/**/*.tsx' | sed 's|^@acme/ui/||')
+if [ -n "$staged_ui" ]; then
+  # shellcheck disable=SC2086
+  pnpm -F @acme/ui exec prettier --check $staged_ui
+  # shellcheck disable=SC2086
+  pnpm -F @acme/ui exec eslint --flag unstable_native_nodejs_ts_config --no-warn-ignored $staged_ui
+  # shellcheck disable=SC2086
+  pnpm -F @acme/ui exec vitest related --project unit --run --passWithNoTests $staged_ui
+fi

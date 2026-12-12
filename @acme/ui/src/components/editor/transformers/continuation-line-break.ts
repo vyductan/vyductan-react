@@ -45,6 +45,6 @@ export const CONTINUATION_LINE_BREAK: TextMatchTransformer = {
   },
   importRegExp: NEVER,
   regExp: NEVER,
-  replace: () => {},
+  replace: () => undefined,
   type: "text-match",
 };

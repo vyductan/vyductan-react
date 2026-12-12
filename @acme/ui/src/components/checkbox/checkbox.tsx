@@ -216,8 +216,14 @@ function Checkbox<TValue extends CheckboxValueType = CheckboxValueType>(
               "dark:data-[state=checked]:border-primary-700 dark:data-[state=checked]:bg-primary-700",
             ],
           )}
-          value={value as string | undefined}
-          checked={indeterminate ? "indeterminate" : mergedChecked}
+          value={value == null ? undefined : (value as string)}
+          checked={
+            indeterminate
+              ? "indeterminate"
+              : mergedChecked === null
+                ? false
+                : mergedChecked
+          }
           defaultChecked={defaultChecked}
           name={isGroup ? checkboxGroup.name : restProperties.name}
           disabled={mergedDisabled}
